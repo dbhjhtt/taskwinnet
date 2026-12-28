@@ -1,0 +1,6 @@
+{
+  "name": "TASK WINNER",
+  "description": "A modern, bilingual (English & Bengali) task earning platform with Firebase Authentication, Cloud Firestore, real-time wallet tracking, proof submissions, and a secure admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

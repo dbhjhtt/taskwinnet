@@ -1,0 +1,316 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Authorized administrator email record keyed by lowercased email address.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "note": { "type": "string", "maxLength": 120 },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "note", "addedBy", "grantedAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account profile containing PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "language": { "type": "string", "enum": ["en", "bn"] },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "referredBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "photoUrl", "language", "role", "createdAt", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "User Wallet",
+      "description": "Authoritative user wallet balances, membership flag, and referral earnings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "balance": { "type": "number" },
+        "totalEarnings": { "type": "number" },
+        "totalDeposited": { "type": "number" },
+        "totalWithdrawn": { "type": "number" },
+        "referralEarnings": { "type": "number" },
+        "completedTasks": { "type": "number" },
+        "membershipActive": { "type": "boolean" },
+        "membershipActivatedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "balance",
+        "totalEarnings",
+        "totalDeposited",
+        "totalWithdrawn",
+        "referralEarnings",
+        "completedTasks",
+        "membershipActive",
+        "updatedAt"
+      ]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Available Free or Membership earning task published by administrators.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "titleBn": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "minLength": 4, "maxLength": 1000 },
+        "descriptionBn": { "type": "string", "maxLength": 1200 },
+        "instructions": { "type": "string", "minLength": 4, "maxLength": 2000 },
+        "instructionsBn": { "type": "string", "maxLength": 2400 },
+        "tier": { "type": "string", "enum": ["free", "membership"] },
+        "category": { "type": "string", "enum": ["app_test", "social", "survey", "website", "other"] },
+        "reward": { "type": "number" },
+        "taskUrl": { "type": "string", "maxLength": 500 },
+        "holdSeconds": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "paused", "archived"] },
+        "maxCompletions": { "type": "number" },
+        "completedCount": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "titleBn",
+        "description",
+        "descriptionBn",
+        "instructions",
+        "instructionsBn",
+        "tier",
+        "category",
+        "reward",
+        "featured",
+        "status",
+        "maxCompletions",
+        "completedCount",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TaskSubmission": {
+      "title": "Task Submission",
+      "description": "Task proof submission keyed deterministically as {taskId}_{userId}.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskTitle": { "type": "string", "maxLength": 140 },
+        "taskTier": { "type": "string", "enum": ["free", "membership"] },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "reward": { "type": "number" },
+        "proofText": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "proofUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "taskId",
+        "taskTitle",
+        "userId",
+        "userName",
+        "userEmail",
+        "reward",
+        "proofText",
+        "proofUrl",
+        "status",
+        "adminNote",
+        "submittedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable wallet ledger entry written exclusively by verified admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": {
+          "type": "string",
+          "enum": ["task_reward", "deposit", "withdrawal", "admin_credit", "admin_debit", "referral_commission", "membership"]
+        },
+        "direction": { "type": "string", "enum": ["credit", "debit"] },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["completed", "pending", "rejected"] },
+        "description": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "direction", "amount", "status", "description", "referenceId", "createdBy", "createdAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "Withdrawal Request",
+      "description": "User payout request awaiting admin approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["binance", "bkash", "nagad"] },
+        "accountDetails": { "type": "string", "minLength": 4, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["userId", "userName", "userEmail", "amount", "method", "accountDetails", "status", "adminNote", "createdAt"]
+    },
+    "DepositRequest": {
+      "title": "Deposit Request",
+      "description": "User deposit submission via Binance ID, bKash, or Nagad awaiting admin approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["binance", "bkash", "nagad"] },
+        "transactionRef": { "type": "string", "minLength": 4, "maxLength": 120 },
+        "proofImage": { "type": "string", "maxLength": 450000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["userId", "userName", "userEmail", "amount", "method", "transactionRef", "status", "adminNote", "createdAt"]
+    },
+    "MembershipRequest": {
+      "title": "Membership Request",
+      "description": "User membership purchase request awaiting admin activation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["binance", "bkash", "nagad"] },
+        "transactionRef": { "type": "string", "minLength": 4, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["userId", "userName", "userEmail", "amount", "method", "transactionRef", "status", "adminNote", "createdAt"]
+    },
+    "HomeImage": {
+      "title": "Home Image",
+      "description": "Image banner managed by admins and displayed on the Home page.",
+      "type": "object",
+      "properties": {
+        "imageUrl": { "type": "string", "minLength": 8, "maxLength": 450000 },
+        "title": { "type": "string", "maxLength": 140 },
+        "titleBn": { "type": "string", "maxLength": 180 },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["imageUrl", "title", "titleBn", "sortOrder", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Referral": {
+      "title": "Referral Link Record",
+      "description": "Immutable one-time referral relationship keyed by referredUserId for 3% commission tracking.",
+      "type": "object",
+      "properties": {
+        "referredUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "referrerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "commissionEarned": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referredUid", "referredName", "referrerId", "commissionEarned", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "Platform Settings",
+      "description": "Membership pricing, official payment details, and deposit/withdraw controls configured by verified admins.",
+      "type": "object",
+      "properties": {
+        "membershipPrice": { "type": "number" },
+        "membershipTitle": { "type": "string", "maxLength": 140 },
+        "membershipTitleBn": { "type": "string", "maxLength": 180 },
+        "membershipDesc": { "type": "string", "maxLength": 800 },
+        "membershipDescBn": { "type": "string", "maxLength": 1000 },
+        "binanceId": { "type": "string", "maxLength": 120 },
+        "bkashNumber": { "type": "string", "maxLength": 60 },
+        "nagadNumber": { "type": "string", "maxLength": 60 },
+        "binanceEnabled": { "type": "boolean" },
+        "bkashEnabled": { "type": "boolean" },
+        "nagadEnabled": { "type": "boolean" },
+        "depositEnabled": { "type": "boolean" },
+        "withdrawEnabled": { "type": "boolean" },
+        "minDeposit": { "type": "number" },
+        "minWithdraw": { "type": "number" },
+        "depositNote": { "type": "string", "maxLength": 600 },
+        "depositNoteBn": { "type": "string", "maxLength": 800 },
+        "withdrawNote": { "type": "string", "maxLength": 600 },
+        "withdrawNoteBn": { "type": "string", "maxLength": 800 },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "membershipPrice",
+        "membershipTitle",
+        "membershipTitleBn",
+        "membershipDesc",
+        "membershipDescBn",
+        "binanceId",
+        "bkashNumber",
+        "nagadNumber",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Platform announcement published by verified admins.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "titleBn": { "type": "string", "maxLength": 180 },
+        "body": { "type": "string", "minLength": 4, "maxLength": 1200 },
+        "bodyBn": { "type": "string", "maxLength": 1500 },
+        "priority": { "type": "string", "enum": ["normal", "important"] },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "titleBn", "body", "bodyBn", "priority", "createdBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "Verified administrator email records." },
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private user account profiles." },
+    "/wallets/{userId}": { "schema": { "$ref": "#/entities/Wallet" }, "description": "Authoritative user wallet balances, membership flag, and referral totals." },
+    "/tasks/{taskId}": { "schema": { "$ref": "#/entities/Task" }, "description": "Free and Membership earning tasks." },
+    "/submissions/{submissionId}": { "schema": { "$ref": "#/entities/TaskSubmission" }, "description": "Task completion proof submissions keyed as {taskId}_{userId}." },
+    "/transactions/{txId}": { "schema": { "$ref": "#/entities/Transaction" }, "description": "Immutable wallet ledger entries." },
+    "/withdrawalRequests/{requestId}": { "schema": { "$ref": "#/entities/WithdrawalRequest" }, "description": "Withdrawal requests (Binance ID, bKash, Nagad)." },
+    "/depositRequests/{requestId}": { "schema": { "$ref": "#/entities/DepositRequest" }, "description": "Deposit requests (Binance ID, bKash, Nagad)." },
+    "/membershipRequests/{requestId}": { "schema": { "$ref": "#/entities/MembershipRequest" }, "description": "Membership activation requests (Binance ID, bKash, Nagad)." },
+    "/homeImages/{imageId}": { "schema": { "$ref": "#/entities/HomeImage" }, "description": "Home page images managed from the Admin Panel." },
+    "/referrals/{referredUid}": { "schema": { "$ref": "#/entities/Referral" }, "description": "Referral team links and 3% commission earned per member." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/PlatformSettings" }, "description": "Membership pricing and official payment numbers." },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Admin announcements." }
+  }
+}
