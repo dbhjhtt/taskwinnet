@@ -295,6 +295,7 @@ service cloud.firestore {
           'minDeposit', 'minWithdraw',
           'depositNote', 'depositNoteBn',
           'withdrawNote', 'withdrawNoteBn',
+          'bdtRate',
           'updatedBy', 'updatedAt'
         ])
         && isValidNumber(data.membershipPrice, 0.01, 1000000)
@@ -316,6 +317,7 @@ service cloud.firestore {
         && (!('depositNoteBn' in data) || (data.depositNoteBn is string && data.depositNoteBn.size() <= 800))
         && (!('withdrawNote' in data) || (data.withdrawNote is string && data.withdrawNote.size() <= 600))
         && (!('withdrawNoteBn' in data) || (data.withdrawNoteBn is string && data.withdrawNoteBn.size() <= 800))
+        && (!('bdtRate' in data) || isValidNumber(data.bdtRate, 1, 10000))
         && data.updatedBy is string && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }

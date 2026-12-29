@@ -1,8 +1,8 @@
 import { ChevronRight, ImageIcon, Users } from 'lucide-react';
 import { HERO_BANNER_IMAGE } from '../lib/assets';
-import { formatCurrency, isValidSafeImageSrc, localizeField } from '../lib/format';
+import { formatBdt, formatUsdt, isValidSafeImageSrc, localizeField } from '../lib/format';
 import { getTranslations } from '../lib/i18n';
-import type { HomeImage, Language, UserProfile, Wallet } from '../lib/types';
+import type { DisplayCurrency, HomeImage, Language, UserProfile, Wallet } from '../lib/types';
 
 interface HomePageProps {
   lang: Language;
@@ -10,6 +10,9 @@ interface HomePageProps {
   wallet: Wallet | null;
   homeImages: HomeImage[];
   teamCount: number;
+  currency: DisplayCurrency;
+  onChangeCurrency: (next: DisplayCurrency) => void;
+  bdtRate: number;
   onOpenMyTeams: () => void;
 }
 
@@ -19,10 +22,15 @@ export function HomePage({
   wallet,
   homeImages,
   teamCount,
+  currency,
+  onChangeCurrency,
+  bdtRate,
   onOpenMyTeams,
 }: HomePageProps) {
   const t = getTranslations(lang);
   const displayName = profile?.fullName || t.brand;
+  const balance = wallet?.balance ?? 0;
+  const refEarnings = wallet?.referralEarnings ?? 0;
   const validImages = homeImages
     .map((img) => ({
       ...img,
@@ -36,7 +44,7 @@ export function HomePage({
 
   return (
     <div className="space-y-5 animate-fade-up">
-      {/* Balance Display Only */}
+      {/* Dual Balance Display (USDT + BDT) */}
       <section className="relative overflow-hidden rounded-3xl bg-slate-950 text-white shadow-2xl shadow-blue-950/20 border border-white/10">
         <img
           src={HERO_BANNER_IMAGE}
@@ -46,14 +54,55 @@ export function HomePage({
         />
         <div className="absolute inset-0 bg-gradient-to-br from-slate-950/95 via-blue-950/80 to-indigo-950/60" />
 
-        <div className="relative z-10 p-7 sm:p-9 lg:p-11">
-          <p className="text-sm font-medium text-blue-200/95 mb-2">
-            {t.home.welcomeBack}, {displayName}
-          </p>
+        <div className="relative z-10 p-6 sm:p-9 lg:p-11">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <p className="text-sm font-medium text-blue-200/95">
+              {t.home.welcomeBack}, {displayName}
+            </p>
+            <div
+              className="inline-flex items-center p-1 rounded-xl bg-white/10 backdrop-blur-md border border-white/15"
+              role="group"
+              aria-label="Currency"
+            >
+              <button
+                type="button"
+                onClick={() => onChangeCurrency('usdt')}
+                className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  currency === 'usdt'
+                    ? 'bg-white text-slate-950 shadow-sm'
+                    : 'text-slate-200 hover:text-white'
+                }`}
+              >
+                USDT
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeCurrency('bdt')}
+                className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  currency === 'bdt'
+                    ? 'bg-white text-slate-950 shadow-sm'
+                    : 'text-slate-200 hover:text-white'
+                }`}
+              >
+                BDT ৳
+              </button>
+            </div>
+          </div>
+
           <p className="text-xs font-semibold text-slate-300 mb-1.5">{t.home.totalBalance}</p>
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight tabular-nums text-white leading-none">
-            {formatCurrency(wallet?.balance ?? 0)}
+            {currency === 'usdt' ? formatUsdt(balance) : formatBdt(balance, bdtRate)}
           </h1>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 text-sm font-semibold text-blue-100 tabular-nums">
+              <span className="text-xs text-slate-300">≈</span>
+              {currency === 'usdt' ? formatBdt(balance, bdtRate) : formatUsdt(balance)}
+            </span>
+            <span className="text-[11px] font-medium text-slate-300/90 tabular-nums">
+              1 USDT = ৳{bdtRate}
+            </span>
+          </div>
         </div>
       </section>
 
@@ -79,7 +128,7 @@ export function HomePage({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="hidden sm:inline text-xs font-bold text-blue-700 tabular-nums">
-            {formatCurrency(wallet?.referralEarnings ?? 0)}
+            {currency === 'usdt' ? formatUsdt(refEarnings) : formatBdt(refEarnings, bdtRate)}
           </span>
           <span className="w-9 h-9 rounded-xl bg-slate-100 group-hover:bg-blue-50 text-slate-600 group-hover:text-blue-700 flex items-center justify-center transition-colors">
             <ChevronRight className="w-5 h-5" />

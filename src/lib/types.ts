@@ -2,6 +2,10 @@ import { Timestamp } from 'firebase/firestore';
 
 export type Language = 'en' | 'bn';
 
+export type DisplayCurrency = 'usdt' | 'bdt';
+
+export const DEFAULT_BDT_RATE = 132;
+
 export type UserRole = 'user' | 'admin';
 
 export type TaskTier = 'free' | 'membership';
@@ -229,6 +233,7 @@ export interface PlatformSettings {
   depositNoteBn?: string;
   withdrawNote?: string;
   withdrawNoteBn?: string;
+  bdtRate?: number;
   updatedBy: string;
   updatedAt: Timestamp | null;
 }

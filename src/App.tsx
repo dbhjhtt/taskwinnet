@@ -37,8 +37,10 @@ import {
 } from './lib/format';
 import { getTranslations } from './lib/i18n';
 import {
+  DEFAULT_BDT_RATE,
   LIMITS,
   type DepositRequest,
+  type DisplayCurrency,
   type HomeImage,
   type Language,
   type MembershipRequest,
@@ -63,6 +65,7 @@ import { Toast, type ToastMessage, type ToastTone } from './components/Toast';
 import { WalletPage } from './components/WalletPage';
 
 const LANG_STORAGE_KEY = 'task_winner_lang';
+const CURRENCY_STORAGE_KEY = 'task_winner_currency';
 const REF_STORAGE_KEY = 'task_winner_pending_ref';
 
 function TaskWinnerApp() {
@@ -72,6 +75,14 @@ function TaskWinnerApp() {
       return saved === 'bn' ? 'bn' : 'en';
     } catch {
       return 'en';
+    }
+  });
+  const [currency, setCurrency] = useState<DisplayCurrency>(() => {
+    try {
+      const saved = localStorage.getItem(CURRENCY_STORAGE_KEY);
+      return saved === 'bdt' ? 'bdt' : 'usdt';
+    } catch {
+      return 'usdt';
     }
   });
 
@@ -134,6 +145,15 @@ function TaskWinnerApp() {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToast({ id: Date.now(), message, tone });
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3800);
+  }, []);
+
+  const handleChangeCurrency = useCallback((next: DisplayCurrency) => {
+    setCurrency(next);
+    try {
+      localStorage.setItem(CURRENCY_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
   }, []);
 
   const handleChangeLang = useCallback(
@@ -618,6 +638,9 @@ function TaskWinnerApp() {
             wallet={wallet}
             homeImages={homeImages}
             teamCount={teamMembers.length}
+            currency={currency}
+            onChangeCurrency={handleChangeCurrency}
+            bdtRate={settings?.bdtRate && settings.bdtRate > 0 ? settings.bdtRate : DEFAULT_BDT_RATE}
             onOpenMyTeams={() => {
               setProfileJump({ view: 'teams', key: Date.now() });
               setActiveTab('profile');
@@ -654,6 +677,9 @@ function TaskWinnerApp() {
             withdrawals={withdrawals}
             deposits={deposits}
             settings={settings}
+            currency={currency}
+            onChangeCurrency={handleChangeCurrency}
+            bdtRate={settings?.bdtRate && settings.bdtRate > 0 ? settings.bdtRate : DEFAULT_BDT_RATE}
             initialTab={walletJump?.tab}
             initialTabKey={walletJump?.key}
             onNotify={notify}

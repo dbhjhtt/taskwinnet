@@ -1,9 +1,27 @@
 import type { Timestamp } from 'firebase/firestore';
-import type { Language } from './types';
+import { DEFAULT_BDT_RATE, type Language } from './types';
 
 export function formatCurrency(amount: number): string {
   const safe = Number.isFinite(amount) ? amount : 0;
   return `$${safe.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function formatUsdt(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `${safe.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} USDT`;
+}
+
+export function formatBdt(amountUsd: number, rate: number = DEFAULT_BDT_RATE): string {
+  const safeUsd = Number.isFinite(amountUsd) ? amountUsd : 0;
+  const safeRate = Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_BDT_RATE;
+  const bdt = safeUsd * safeRate;
+  return `৳${bdt.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;

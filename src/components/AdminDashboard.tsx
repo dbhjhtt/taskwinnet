@@ -57,6 +57,7 @@ import {
 } from '../lib/format';
 import { getTranslations } from '../lib/i18n';
 import {
+  DEFAULT_BDT_RATE,
   LIMITS,
   REFERRAL_COMMISSION_RATE,
   type AdminRecord,
@@ -150,6 +151,7 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
     depositNoteBn: '',
     withdrawNote: '',
     withdrawNoteBn: '',
+    bdtRate: String(DEFAULT_BDT_RATE),
   });
   const [settingsSaving, setSettingsSaving] = useState(false);
 
@@ -369,6 +371,7 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
             depositNoteBn: d.depositNoteBn || '',
             withdrawNote: d.withdrawNote || '',
             withdrawNoteBn: d.withdrawNoteBn || '',
+            bdtRate: String(d.bdtRate ?? DEFAULT_BDT_RATE),
           });
         }
       },
@@ -615,6 +618,11 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
     const price = roundMoney(Number(settingsForm.membershipPrice));
     const minDep = roundMoney(Number(settingsForm.minDeposit));
     const minWd = roundMoney(Number(settingsForm.minWithdraw));
+    const bdtRateVal = Number(settingsForm.bdtRate);
+    const safeBdtRate =
+      Number.isFinite(bdtRateVal) && bdtRateVal >= 1 && bdtRateVal <= 10000
+        ? Math.round(bdtRateVal * 100) / 100
+        : DEFAULT_BDT_RATE;
     if (!Number.isFinite(price) || price < 0.01) {
       onNotify('Enter a valid membership fee ($0.01 minimum).', 'error');
       return;
@@ -645,6 +653,7 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
         depositNoteBn: settingsForm.depositNoteBn.trim().slice(0, 800),
         withdrawNote: settingsForm.withdrawNote.trim().slice(0, 600),
         withdrawNoteBn: settingsForm.withdrawNoteBn.trim().slice(0, 800),
+        bdtRate: safeBdtRate,
         updatedBy: uid,
         updatedAt: serverTimestamp(),
       });
@@ -2149,6 +2158,25 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
                         />
                       </div>
                     </div>
+                  </div>
+
+                  {/* BDT Exchange Rate */}
+                  <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200/80 space-y-2">
+                    <label className="block text-sm font-semibold text-slate-900">
+                      {t.admin.walletSettings.bdtRateLabel}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="1"
+                      max="10000"
+                      value={settingsForm.bdtRate}
+                      onChange={(e) =>
+                        setSettingsForm((p) => ({ ...p, bdtRate: e.target.value }))
+                      }
+                      className="w-full sm:w-56 min-h-[40px] px-3 rounded-xl border border-blue-200 bg-white text-sm font-semibold tabular-nums"
+                    />
+                    <p className="text-xs text-slate-600">{t.admin.walletSettings.bdtRateHint}</p>
                   </div>
 
                   {/* Individual Payment Methods (Binance ID, bKash, Nagad) */}

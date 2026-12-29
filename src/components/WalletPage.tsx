@@ -15,8 +15,10 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   compressImageFile,
+  formatBdt,
   formatCurrency,
   formatDate,
+  formatUsdt,
   isValidSafeImageSrc,
   roundMoney,
 } from '../lib/format';
@@ -25,6 +27,7 @@ import {
   LIMITS,
   PAYMENT_METHODS,
   type DepositRequest,
+  type DisplayCurrency,
   type Language,
   type PaymentMethod,
   type PlatformSettings,
@@ -44,6 +47,9 @@ interface WalletPageProps {
   withdrawals: WithdrawalRequest[];
   deposits: DepositRequest[];
   settings: PlatformSettings | null;
+  currency: DisplayCurrency;
+  onChangeCurrency: (next: DisplayCurrency) => void;
+  bdtRate: number;
   initialTab?: 'overview' | 'deposit' | 'withdraw';
   initialTabKey?: number;
   onNotify: (message: string, tone?: 'success' | 'error' | 'info') => void;
@@ -58,6 +64,9 @@ export function WalletPage({
   withdrawals,
   deposits,
   settings,
+  currency,
+  onChangeCurrency,
+  bdtRate,
   initialTab,
   initialTabKey,
   onNotify,
@@ -300,14 +309,52 @@ export function WalletPage({
         <p className="text-sm text-slate-600 mt-1">{t.wallet.subtitle}</p>
       </div>
 
-      {/* Authoritative Balance Summary */}
-      <section className="rounded-3xl bg-slate-950 text-white p-6 sm:p-8">
+      {/* Authoritative Balance Summary (USDT + BDT) */}
+      <section className="rounded-3xl bg-slate-950 text-white p-6 sm:p-8 shadow-xl shadow-slate-900/15">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <p className="text-xs font-medium text-blue-200">{t.wallet.currentBalance}</p>
+          <div
+            className="inline-flex items-center p-1 rounded-xl bg-white/10 border border-white/15"
+            role="group"
+            aria-label="Currency"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeCurrency('usdt')}
+              className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                currency === 'usdt'
+                  ? 'bg-white text-slate-950 shadow-sm'
+                  : 'text-slate-200 hover:text-white'
+              }`}
+            >
+              USDT
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeCurrency('bdt')}
+              className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                currency === 'bdt'
+                  ? 'bg-white text-slate-950 shadow-sm'
+                  : 'text-slate-200 hover:text-white'
+              }`}
+            >
+              BDT ৳
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-end">
           <div className="md:col-span-6">
-            <p className="text-xs font-medium text-blue-200 mb-1">{t.wallet.currentBalance}</p>
-            <p className="text-4xl sm:text-5xl font-bold tracking-tight tabular-nums">
-              {formatCurrency(balance)}
+            <p className="text-4xl sm:text-5xl font-bold tracking-tight tabular-nums leading-none">
+              {currency === 'usdt' ? formatUsdt(balance) : formatBdt(balance, bdtRate)}
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 border border-white/15 text-sm font-semibold text-blue-100 tabular-nums">
+                <span className="text-xs text-slate-300">≈</span>
+                {currency === 'usdt' ? formatBdt(balance, bdtRate) : formatUsdt(balance)}
+              </span>
+              <span className="text-[11px] text-slate-400 tabular-nums">1 USDT = ৳{bdtRate}</span>
+            </div>
             <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-slate-300">
               <Lock className="w-3.5 h-3.5 text-blue-400 shrink-0" />
               <span>{t.wallet.balanceProtectedNote}</span>
@@ -317,14 +364,30 @@ export function WalletPage({
           <div className="md:col-span-3 md:border-l md:border-white/15 md:pl-6">
             <p className="text-xs text-slate-400 mb-1">{t.wallet.totalEarnings}</p>
             <p className="text-2xl font-bold text-white tabular-nums">
-              {formatCurrency(wallet?.totalEarnings ?? 0)}
+              {currency === 'usdt'
+                ? formatUsdt(wallet?.totalEarnings ?? 0)
+                : formatBdt(wallet?.totalEarnings ?? 0, bdtRate)}
+            </p>
+            <p className="text-xs text-slate-400 tabular-nums mt-0.5">
+              ≈{' '}
+              {currency === 'usdt'
+                ? formatBdt(wallet?.totalEarnings ?? 0, bdtRate)
+                : formatUsdt(wallet?.totalEarnings ?? 0)}
             </p>
           </div>
 
           <div className="md:col-span-3 md:border-l md:border-white/15 md:pl-6">
             <p className="text-xs text-slate-400 mb-1">{t.wallet.pendingRewards}</p>
             <p className="text-2xl font-bold text-amber-300 tabular-nums">
-              {formatCurrency(pendingRewards)}
+              {currency === 'usdt'
+                ? formatUsdt(pendingRewards)
+                : formatBdt(pendingRewards, bdtRate)}
+            </p>
+            <p className="text-xs text-amber-200/75 tabular-nums mt-0.5">
+              ≈{' '}
+              {currency === 'usdt'
+                ? formatBdt(pendingRewards, bdtRate)
+                : formatUsdt(pendingRewards)}
             </p>
           </div>
         </div>
@@ -572,6 +635,11 @@ export function WalletPage({
                         placeholder={minDeposit.toFixed(2)}
                         className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 text-sm font-semibold text-slate-900 tabular-nums focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
+                      {Number(depAmount) > 0 && (
+                        <p className="text-xs font-semibold text-emerald-700 mt-1.5 tabular-nums">
+                          ≈ {formatBdt(Number(depAmount), bdtRate)} BDT (1 USDT = ৳{bdtRate})
+                        </p>
+                      )}
                       {quickAmountOptions.length > 0 && (
                         <div className="flex flex-wrap gap-2 mt-2">
                           {quickAmountOptions.map((amt) => {
@@ -830,6 +898,11 @@ export function WalletPage({
                     placeholder={minWithdraw.toFixed(2)}
                     className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
+                  {Number(wdAmount) > 0 && (
+                    <p className="text-xs font-semibold text-emerald-700 mt-1.5 tabular-nums">
+                      ≈ {formatBdt(Number(wdAmount), bdtRate)} BDT (1 USDT = ৳{bdtRate})
+                    </p>
+                  )}
                 </div>
 
                 <div>
