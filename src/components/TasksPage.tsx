@@ -53,6 +53,44 @@ const CATEGORY_LIST: Array<'all' | TaskCategory> = [
   'other',
 ];
 
+const TASKS_TIER_STORAGE_KEY = 'task_winner_tasks_tier';
+const TASKS_HOLD_STORAGE_KEY = 'task_winner_tasks_hold';
+
+interface StoredHoldState {
+  starts: Record<string, number>;
+  done: Record<string, boolean>;
+}
+
+function readStoredTier(): TaskTier {
+  try {
+    return sessionStorage.getItem(TASKS_TIER_STORAGE_KEY) === 'membership' ? 'membership' : 'free';
+  } catch {
+    return 'free';
+  }
+}
+
+function readStoredHold(): StoredHoldState {
+  try {
+    const raw = sessionStorage.getItem(TASKS_HOLD_STORAGE_KEY);
+    if (!raw) return { starts: {}, done: {} };
+    const parsed = JSON.parse(raw) as Partial<StoredHoldState>;
+    return {
+      starts: parsed && typeof parsed.starts === 'object' && parsed.starts ? parsed.starts : {},
+      done: parsed && typeof parsed.done === 'object' && parsed.done ? parsed.done : {},
+    };
+  } catch {
+    return { starts: {}, done: {} };
+  }
+}
+
+function writeStoredHold(starts: Record<string, number>, done: Record<string, boolean>): void {
+  try {
+    sessionStorage.setItem(TASKS_HOLD_STORAGE_KEY, JSON.stringify({ starts, done }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function TasksPage({
   lang,
   profile,
@@ -67,7 +105,15 @@ export function TasksPage({
   onNotify,
 }: TasksPageProps) {
   const t = getTranslations(lang);
-  const [tierTab, setTierTab] = useState<TaskTier>('free');
+  const [tierTab, setTierTabState] = useState<TaskTier>(() => readStoredTier());
+  const setTierTab = (next: TaskTier) => {
+    setTierTabState(next);
+    try {
+      sessionStorage.setItem(TASKS_TIER_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [category, setCategory] = useState<'all' | TaskCategory>('all');
   const [queryText, setQueryText] = useState('');
 
@@ -83,8 +129,8 @@ export function TasksPage({
   const [buyError, setBuyError] = useState('');
 
   // Timed link task state (taskId -> start timestamp / remaining seconds / done)
-  const [holdStarts, setHoldStarts] = useState<Record<string, number>>({});
-  const [holdDone, setHoldDone] = useState<Record<string, boolean>>({});
+  const [holdStarts, setHoldStarts] = useState<Record<string, number>>(() => readStoredHold().starts);
+  const [holdDone, setHoldDone] = useState<Record<string, boolean>>(() => readStoredHold().done);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   useEffect(() => {
@@ -99,17 +145,23 @@ export function TasksPage({
         const next = { ...prev };
         for (const id of activeIds) {
           const task = tasks.find((tk) => tk.id === id);
-          const reqSec = Math.max(0, Math.floor(task?.holdSeconds ?? 0));
+          if (!task) continue;
+          const reqSec = Math.max(0, Math.floor(task.holdSeconds ?? 0));
           const elapsed = (now - holdStarts[id]) / 1000;
           if (elapsed >= reqSec) {
             next[id] = true;
             changed = true;
           }
         }
-        return changed ? next : prev;
+        if (changed) {
+          writeStoredHold(holdStarts, next);
+          return next;
+        }
+        return prev;
       });
     };
 
+    updateTimers();
     const interval = window.setInterval(updateTimers, 250);
     window.addEventListener('visibilitychange', updateTimers);
     window.addEventListener('focus', updateTimers);
@@ -123,13 +175,28 @@ export function TasksPage({
   const startHoldTimer = (task: Task) => {
     const reqSec = Math.max(0, Math.floor(task.holdSeconds ?? 0));
     const started = Date.now();
-    setHoldStarts((prev) => ({ ...prev, [task.id]: started }));
-    setNowTick(started);
-    if (reqSec === 0) {
-      setHoldDone((prev) => ({ ...prev, [task.id]: true }));
-    } else {
-      setHoldDone((prev) => ({ ...prev, [task.id]: false }));
+    const nextStarts = { ...holdStarts, [task.id]: started };
+    const nextDone = { ...holdDone, [task.id]: reqSec === 0 };
+    // Persist synchronously before mobile WebView/browser follows the external link
+    writeStoredHold(nextStarts, nextDone);
+    try {
+      sessionStorage.setItem('task_winner_active_tab', 'tasks');
+      sessionStorage.setItem(TASKS_TIER_STORAGE_KEY, tierTab);
+      if (window.location.hash !== '#tasks') {
+        window.history.replaceState(
+          window.history.state && typeof window.history.state === 'object'
+            ? { ...window.history.state, twTab: 'tasks' }
+            : { twTab: 'tasks' },
+          '',
+          `${window.location.pathname}${window.location.search}#tasks`
+        );
+      }
+    } catch {
+      // ignore storage/history errors
     }
+    setHoldStarts(nextStarts);
+    setHoldDone(nextDone);
+    setNowTick(started);
   };
 
   const getHoldRemaining = (task: Task): number => {
@@ -259,16 +326,13 @@ export function TasksPage({
         submittedAt: serverTimestamp(),
       });
       // Reset hold timer so user can complete the task again up to maxCompletions
-      setHoldStarts((prev) => {
-        const next = { ...prev };
-        delete next[selectedTask.id];
-        return next;
-      });
-      setHoldDone((prev) => {
-        const next = { ...prev };
-        delete next[selectedTask.id];
-        return next;
-      });
+      const nextStarts = { ...holdStarts };
+      delete nextStarts[selectedTask.id];
+      const nextDone = { ...holdDone };
+      delete nextDone[selectedTask.id];
+      writeStoredHold(nextStarts, nextDone);
+      setHoldStarts(nextStarts);
+      setHoldDone(nextDone);
       onNotify(t.tasks.submittedSuccess, 'success');
       closeModal();
     } catch (error) {

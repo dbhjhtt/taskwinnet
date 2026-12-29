@@ -67,6 +67,63 @@ import { WalletPage } from './components/WalletPage';
 const LANG_STORAGE_KEY = 'task_winner_lang';
 const CURRENCY_STORAGE_KEY = 'task_winner_currency';
 const REF_STORAGE_KEY = 'task_winner_pending_ref';
+const ACTIVE_TAB_STORAGE_KEY = 'task_winner_active_tab';
+const LAST_UID_STORAGE_KEY = 'task_winner_last_uid';
+const TASKS_TIER_STORAGE_KEY = 'task_winner_tasks_tier';
+const TASKS_HOLD_STORAGE_KEY = 'task_winner_tasks_hold';
+
+function isValidNavTab(value: string | null | undefined): value is NavTab {
+  return value === 'home' || value === 'tasks' || value === 'wallet' || value === 'profile';
+}
+
+function readStoredTab(): NavTab {
+  try {
+    const hashTab = window.location.hash.replace(/^#/, '').trim().toLowerCase();
+    if (isValidNavTab(hashTab)) return hashTab;
+  } catch {
+    // ignore hash errors
+  }
+  try {
+    const saved = sessionStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+    if (isValidNavTab(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'home';
+}
+
+function persistTab(next: NavTab, push = false): void {
+  try {
+    sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, next);
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    const nextUrl = `${window.location.pathname}${window.location.search}#${next}`;
+    if (push) {
+      window.history.pushState({ twTab: next }, '', nextUrl);
+    } else {
+      window.history.replaceState(
+        window.history.state && typeof window.history.state === 'object'
+          ? { ...window.history.state, twTab: next }
+          : { twTab: next },
+        '',
+        nextUrl
+      );
+    }
+  } catch {
+    // ignore history errors
+  }
+}
+
+function clearTaskSessionState(): void {
+  try {
+    sessionStorage.removeItem(TASKS_TIER_STORAGE_KEY);
+    sessionStorage.removeItem(TASKS_HOLD_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function TaskWinnerApp() {
   const [lang, setLang] = useState<Language>(() => {
@@ -90,7 +147,7 @@ function TaskWinnerApp() {
   const [profileReadyUid, setProfileReadyUid] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => readStoredTab());
   const [showAdmin, setShowAdmin] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [walletJump, setWalletJump] = useState<{ tab: 'overview' | 'deposit' | 'withdraw'; key: number } | null>(null);
@@ -115,6 +172,10 @@ function TaskWinnerApp() {
   langRef.current = lang;
   const prevUidRef = useRef<string | null>(null);
   const adminVerifyInProgressRef = useRef<boolean>(false);
+  const selectedTaskRef = useRef<Task | null>(null);
+  selectedTaskRef.current = selectedTask;
+  const activeTabRef = useRef<NavTab>(activeTab);
+  activeTabRef.current = activeTab;
 
   const t = getTranslations(lang);
 
@@ -154,6 +215,72 @@ function TaskWinnerApp() {
     } catch {
       // ignore storage errors
     }
+  }, []);
+
+  const navigateTab = useCallback((next: NavTab) => {
+    setActiveTab(next);
+    persistTab(next);
+  }, []);
+
+  const handleSelectTask = useCallback((task: Task | null) => {
+    if (task) {
+      try {
+        const nextUrl = `${window.location.pathname}${window.location.search}#tasks`;
+        const currentState =
+          window.history.state && typeof window.history.state === 'object'
+            ? (window.history.state as { twModal?: string })
+            : null;
+        if (currentState?.twModal !== task.id) {
+          window.history.pushState({ twTab: 'tasks', twModal: task.id }, '', nextUrl);
+        }
+        sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, 'tasks');
+      } catch {
+        // ignore history/storage errors
+      }
+      setActiveTab('tasks');
+      setSelectedTask(task);
+    } else {
+      setSelectedTask(null);
+      try {
+        const currentState =
+          window.history.state && typeof window.history.state === 'object'
+            ? (window.history.state as { twModal?: string })
+            : null;
+        if (currentState?.twModal) {
+          const tab = activeTabRef.current;
+          window.history.replaceState(
+            { twTab: tab },
+            '',
+            `${window.location.pathname}${window.location.search}#${tab}`
+          );
+        }
+      } catch {
+        // ignore history errors
+      }
+    }
+  }, []);
+
+  // Keep browser/phone Back button inside Tasks when closing a task modal or returning to a hash tab
+  useEffect(() => {
+    const onPopState = () => {
+      if (selectedTaskRef.current) {
+        setSelectedTask(null);
+        setActiveTab('tasks');
+        persistTab('tasks');
+        return;
+      }
+      const hashTab = window.location.hash.replace(/^#/, '').trim().toLowerCase();
+      if (isValidNavTab(hashTab)) {
+        setActiveTab(hashTab);
+        try {
+          sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, hashTab);
+        } catch {
+          // ignore storage errors
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   const handleChangeLang = useCallback(
@@ -196,13 +323,34 @@ function TaskWinnerApp() {
         setProfileJump(null);
         setWalletJump(null);
         setSelectedTask(null);
+        clearTaskSessionState();
+        try {
+          sessionStorage.removeItem(LAST_UID_STORAGE_KEY);
+          sessionStorage.removeItem(ACTIVE_TAB_STORAGE_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        persistTab('home');
         setAuthReady(true);
         return;
       }
 
       const isAccountSwitch = prevUidRef.current !== nextUser.uid;
       if (isAccountSwitch) {
+        let storedUid: string | null = null;
+        try {
+          storedUid = sessionStorage.getItem(LAST_UID_STORAGE_KEY);
+        } catch {
+          storedUid = null;
+        }
+        const isSameSessionReload = storedUid === nextUser.uid;
+
         prevUidRef.current = nextUser.uid;
+        try {
+          sessionStorage.setItem(LAST_UID_STORAGE_KEY, nextUser.uid);
+        } catch {
+          // ignore storage errors
+        }
         setProfileReadyUid(null);
         setProfile(null);
         setWallet(null);
@@ -214,11 +362,19 @@ function TaskWinnerApp() {
         setTeamMembers([]);
         setMyReferrerRecord(null);
         if (!adminVerifyInProgressRef.current) {
-          setActiveTab('home');
-          setProfileJump(null);
-          setWalletJump(null);
-          setSelectedTask(null);
-          setShowAdmin(false);
+          if (isSameSessionReload) {
+            const restored = readStoredTab();
+            setActiveTab(restored);
+            persistTab(restored);
+          } else {
+            clearTaskSessionState();
+            setActiveTab('home');
+            persistTab('home');
+            setProfileJump(null);
+            setWalletJump(null);
+            setSelectedTask(null);
+            setShowAdmin(false);
+          }
         }
       }
       setUser(nextUser);
@@ -567,7 +723,7 @@ function TaskWinnerApp() {
         <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
           <button
             type="button"
-            onClick={() => setActiveTab('home')}
+            onClick={() => navigateTab('home')}
             className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-lg"
           >
             <BrandLogo />
@@ -601,7 +757,7 @@ function TaskWinnerApp() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('profile')}
+              onClick={() => navigateTab('profile')}
               aria-label={t.nav.profile}
               className="w-9 h-9 rounded-full overflow-hidden bg-gradient-to-br from-slate-900 to-blue-900 text-white text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer ring-2 ring-slate-200 hover:ring-blue-600 transition-all shadow-sm"
             >
@@ -643,7 +799,7 @@ function TaskWinnerApp() {
             bdtRate={settings?.bdtRate && settings.bdtRate > 0 ? settings.bdtRate : DEFAULT_BDT_RATE}
             onOpenMyTeams={() => {
               setProfileJump({ view: 'teams', key: Date.now() });
-              setActiveTab('profile');
+              navigateTab('profile');
             }}
           />
         )}
@@ -658,10 +814,10 @@ function TaskWinnerApp() {
             membershipRequests={membershipRequests}
             settings={settings}
             selectedTask={selectedTask}
-            onSelectTask={setSelectedTask}
+            onSelectTask={handleSelectTask}
             onOpenDeposit={() => {
               setWalletJump({ tab: 'deposit', key: Date.now() });
-              setActiveTab('wallet');
+              navigateTab('wallet');
             }}
             onNotify={notify}
           />
@@ -722,7 +878,7 @@ function TaskWinnerApp() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigateTab(item.id)}
                 aria-current={active ? 'page' : undefined}
                 className={`relative min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-2xl transition-all cursor-pointer ${
                   active ? 'text-blue-700' : 'text-slate-500 hover:text-slate-900'
