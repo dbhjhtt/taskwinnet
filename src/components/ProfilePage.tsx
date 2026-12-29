@@ -120,7 +120,7 @@ export function ProfilePage({
   const isPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
   const avatarSrc = profile?.photoUrl || user.photoURL || '';
   const displayName = profile?.fullName || user.displayName || t.brand;
-  const referralLink = `${window.location.origin}/?ref=${user.uid}`;
+  const referralLink = `${window.location.origin}${window.location.pathname}?ref=${user.uid}`;
   const referralTransactions = transactions.filter((tx) => tx.type === 'referral_commission');
 
   const handleCopy = async (text: string, kind: 'id' | 'link') => {
