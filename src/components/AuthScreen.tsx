@@ -34,6 +34,12 @@ function mapAuthError(err: unknown, lang: Language): string {
       ? 'ইন্টারনেট সংযোগে সমস্যা হচ্ছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
       : 'Network error. Please check your connection and try again.';
   }
+  if (code === 'auth/unauthorized-domain') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    return lang === 'bn'
+      ? `এই ডোমেইন (${host}) Firebase Authorized domains-এ যুক্ত করা নেই।`
+      : `This domain (${host}) is not added to Firebase Authorized domains yet.`;
+  }
   if (code === 'auth/too-many-requests') {
     return lang === 'bn'
       ? 'অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।'
