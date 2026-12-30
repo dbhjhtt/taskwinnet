@@ -76,6 +76,7 @@
         "featured": { "type": "boolean" },
         "status": { "type": "string", "enum": ["active", "paused", "archived"] },
         "maxCompletions": { "type": "number" },
+        "maxPerUser": { "type": "number" },
         "completedCount": { "type": "number" },
         "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },

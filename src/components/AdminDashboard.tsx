@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -11,6 +12,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import {
   ArrowLeft,
@@ -193,6 +195,8 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
     taskUrl: '',
     holdSeconds: '5',
     maxCompletions: '100',
+    perUserMode: 'multiple' as 'once' | 'multiple',
+    maxPerUser: '0',
     status: 'active' as TaskStatus,
     featured: false,
   });
@@ -720,6 +724,8 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
       taskUrl: '',
       holdSeconds: '5',
       maxCompletions: '100',
+      perUserMode: 'multiple',
+      maxPerUser: '0',
       status: 'active',
       featured: false,
     });
@@ -727,6 +733,7 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
   };
 
   const openEditTask = (task: Task) => {
+    const existingCap = Math.max(0, Math.floor(task.maxPerUser ?? 0));
     setEditingTask(task);
     setTaskForm({
       title: task.title,
@@ -741,6 +748,8 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
       taskUrl: task.taskUrl || '',
       holdSeconds: String(task.holdSeconds ?? 5),
       maxCompletions: String(task.maxCompletions),
+      perUserMode: existingCap === 1 ? 'once' : 'multiple',
+      maxPerUser: String(existingCap),
       status: task.status,
       featured: task.featured,
     });
@@ -791,6 +800,11 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
       return;
     }
 
+    const rawPerUser =
+      taskForm.perUserMode === 'once'
+        ? 1
+        : Math.max(0, Math.min(maxCompletions, Math.floor(Number(taskForm.maxPerUser) || 0)));
+
     setTaskSaving(true);
     try {
       const payload = {
@@ -808,6 +822,7 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
         featured: taskForm.featured,
         status: taskForm.status,
         maxCompletions,
+        maxPerUser: rawPerUser,
         updatedAt: serverTimestamp(),
       };
 
@@ -884,6 +899,24 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
                 ? `এই টাস্কের লিমিট (${currentMax}/${currentMax}) শেষ হয়ে গেছে — আর Approve করা যাবে না, Reject করুন।`
                 : `Task completion limit (${currentMax}/${currentMax}) reached. Reject this submission instead.`
             );
+          }
+
+          const perUserCap = Math.max(0, Math.floor(currentTask.maxPerUser ?? 0));
+          if (perUserCap > 0) {
+            const userSubsSnap = await getDocs(
+              query(collection(db, 'submissions'), where('userId', '==', sub.userId), limit(250))
+            );
+            const userApprovedForTask = userSubsSnap.docs.filter((d) => {
+              const data = d.data() as TaskSubmission;
+              return data.taskId === sub.taskId && data.status === 'approved';
+            }).length;
+            if (userApprovedForTask >= perUserCap) {
+              throw new Error(
+                lang === 'bn'
+                  ? `এই ইউজার ইতিমধ্যেই এই টাস্কটি সর্বোচ্চ সীমা (${perUserCap} বার) অনুযায়ী সম্পন্ন করেছে — আর Approve করা যাবে না, Reject করুন।`
+                  : `This user already reached the per-user limit (${perUserCap}x) for this task. Reject this submission instead.`
+              );
+            }
           }
 
           // Check referrer wallet if this user has a referrer
@@ -967,7 +1000,9 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
         error instanceof Error &&
         (error.message.includes('no longer pending') ||
           error.message.includes('completion limit') ||
+          error.message.includes('per-user limit') ||
           error.message.includes('লিমিট') ||
+          error.message.includes('সর্বোচ্চ সীমা') ||
           error.message.includes('no longer exists') ||
           error.message.includes('টাস্কটি আর নেই'))
       ) {
@@ -1721,6 +1756,26 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
                                 <span aria-hidden="true"> · </span>
                                 <span className="tabular-nums">
                                   {task.completedCount}/{task.maxCompletions}
+                                </span>
+                                <span aria-hidden="true"> · </span>
+                                <span
+                                  className={
+                                    (task.maxPerUser ?? 0) === 1
+                                      ? 'font-semibold text-amber-700'
+                                      : 'font-medium text-slate-600'
+                                  }
+                                >
+                                  {(task.maxPerUser ?? 0) === 1
+                                    ? lang === 'bn'
+                                      ? '১ বার/ইউজার'
+                                      : '1x/user'
+                                    : (task.maxPerUser ?? 0) > 1
+                                      ? lang === 'bn'
+                                        ? `সর্বোচ্চ ${task.maxPerUser} বার/ইউজার`
+                                        : `Max ${task.maxPerUser}x/user`
+                                      : lang === 'bn'
+                                        ? 'একাধিক বার'
+                                        : 'Repeatable'}
                                 </span>
                               </p>
                               <h3 className="text-sm font-bold text-slate-900 mt-1">{task.title}</h3>
@@ -3291,6 +3346,69 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
                     <option value="archived">{t.status.archived}</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Per-user completion limit: Once per user vs Multiple times */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <p className="text-xs font-semibold text-slate-800">
+                  {lang === 'bn' ? 'প্রতি ইউজার কতবার করতে পারবে' : 'Completions per user'}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTaskForm((p) => ({ ...p, perUserMode: 'once', maxPerUser: '1' }))
+                    }
+                    className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                      taskForm.perUserMode === 'once'
+                        ? 'bg-slate-900 border-slate-900 text-white'
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'একবার (১ বার / ইউজার)' : 'Once per user (1x)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTaskForm((p) => ({
+                        ...p,
+                        perUserMode: 'multiple',
+                        maxPerUser: p.maxPerUser === '1' ? '0' : p.maxPerUser,
+                      }))
+                    }
+                    className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                      taskForm.perUserMode === 'multiple'
+                        ? 'bg-blue-700 border-blue-700 text-white'
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'একাধিক বার' : 'Multiple times'}
+                  </button>
+                </div>
+                {taskForm.perUserMode === 'multiple' ? (
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-0.5">
+                    <label className="text-[11px] text-slate-600 flex-1">
+                      {lang === 'bn'
+                        ? 'একজন ইউজার সর্বোচ্চ কতবার পারবে (0 দিলে মোট লিমিট পর্যন্ত আনলিমিটেড)'
+                        : 'Max times per user (0 = unlimited up to total limit)'}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max={Math.max(1, Number(taskForm.maxCompletions) || 1000000)}
+                      step="1"
+                      value={taskForm.maxPerUser}
+                      onChange={(e) => setTaskForm((p) => ({ ...p, maxPerUser: e.target.value }))}
+                      className="w-24 min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-sm tabular-nums"
+                    />
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-600">
+                    {lang === 'bn'
+                      ? 'প্রতিটি ইউজার এই টাস্কটি শুধুমাত্র ১ বার সম্পন্ন করতে পারবে।'
+                      : 'Each user can complete this task only once.'}
+                  </p>
+                )}
               </div>
             </div>
 

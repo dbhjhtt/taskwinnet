@@ -174,6 +174,11 @@ export function TasksPage({
 
   const startHoldTimer = (task: Task) => {
     if (task.completedCount >= task.maxCompletions) return;
+    const cap = Math.max(0, Math.floor(task.maxPerUser ?? 0));
+    const userApproved = submissions.filter(
+      (s) => s.taskId === task.id && s.status === 'approved'
+    ).length;
+    if (cap > 0 && userApproved >= cap) return;
     const reqSec = Math.max(0, Math.floor(task.holdSeconds ?? 0));
     const started = Date.now();
     const nextStarts = { ...holdStarts, [task.id]: started };
@@ -243,24 +248,38 @@ export function TasksPage({
     );
   });
 
+  const getTaskMaxPerUser = (task: Task): number => Math.max(0, Math.floor(task.maxPerUser ?? 0));
+
+  const isUserLimitReached = (task: Task): boolean => {
+    const cap = getTaskMaxPerUser(task);
+    if (cap <= 0) return false;
+    return (approvedCountByTask.get(task.id) || 0) >= cap;
+  };
+
+  const isTaskLimitReached = (task: Task): boolean => {
+    const done = approvedCountByTask.get(task.id) || 0;
+    return task.completedCount >= task.maxCompletions || done >= task.maxCompletions;
+  };
+
   const liveSelectedTask = selectedTask
     ? tasks.find((tk) => tk.id === selectedTask.id) ?? selectedTask
     : null;
   const selectedTaskStillActive = Boolean(
     selectedTask && tasks.some((tk) => tk.id === selectedTask.id)
   );
-  const selectedTaskDoneCount = liveSelectedTask
-    ? approvedCountByTask.get(liveSelectedTask.id) || 0
-    : 0;
-  const isSelectedLimitReached = Boolean(
-    liveSelectedTask &&
-      (liveSelectedTask.completedCount >= liveSelectedTask.maxCompletions ||
-        selectedTaskDoneCount >= liveSelectedTask.maxCompletions)
+  const isSelectedLimitReached = Boolean(liveSelectedTask && isTaskLimitReached(liveSelectedTask));
+  const isSelectedUserLimitReached = Boolean(
+    liveSelectedTask && isUserLimitReached(liveSelectedTask)
   );
+  const isSelectedBlocked =
+    !selectedTaskStillActive || isSelectedLimitReached || isSelectedUserLimitReached;
 
-  const isTaskLimitReached = (task: Task): boolean => {
-    const done = approvedCountByTask.get(task.id) || 0;
-    return task.completedCount >= task.maxCompletions || done >= task.maxCompletions;
+  const userCompletedLabel = lang === 'bn' ? 'সম্পন্ন হয়েছে' : 'Already completed';
+  const getPerUserBadge = (task: Task): string => {
+    const cap = getTaskMaxPerUser(task);
+    if (cap === 1) return lang === 'bn' ? '১ বার' : '1x/user';
+    if (cap > 1) return lang === 'bn' ? `সর্বোচ্চ ${cap} বার` : `Max ${cap}/user`;
+    return lang === 'bn' ? 'একাধিক বার' : 'Repeatable';
   };
 
   const closeModal = () => {
@@ -273,6 +292,10 @@ export function TasksPage({
   const handleOpenTask = (task: Task) => {
     const taskTier = task.tier || 'free';
     const hasPending = pendingSubByTask.has(task.id);
+    if (isUserLimitReached(task) && !hasPending) {
+      onNotify(userCompletedLabel, 'info');
+      return;
+    }
     if (isTaskLimitReached(task) && !hasPending) {
       onNotify(t.tasks.fullBtn, 'info');
       return;
@@ -315,6 +338,10 @@ export function TasksPage({
     }
     if (pendingSubByTask.has(liveSelectedTask.id)) {
       setFormError(t.tasks.duplicateError);
+      return;
+    }
+    if (isUserLimitReached(liveSelectedTask)) {
+      setFormError(userCompletedLabel);
       return;
     }
     if (isTaskLimitReached(liveSelectedTask)) {
@@ -644,7 +671,8 @@ export function TasksPage({
             const desc = localizeField(lang, task.description, task.descriptionBn);
             const spotsLeft = Math.max(0, task.maxCompletions - task.completedCount);
             const limitReached = isTaskLimitReached(task);
-            const isFull = limitReached && !hasPending;
+            const userLimitReached = isUserLimitReached(task);
+            const isFull = (limitReached || userLimitReached) && !hasPending;
             const isLocked = (task.tier || 'free') === 'membership' && !membershipActive && !hasPending;
             const hasLink = Boolean(task.taskUrl && isValidHttpsUrl(task.taskUrl));
             const holdSec = Math.max(0, Math.floor(task.holdSeconds ?? 0));
@@ -667,6 +695,14 @@ export function TasksPage({
                       >
                         {Math.min(task.completedCount, task.maxCompletions)}/{task.maxCompletions} ·{' '}
                         {limitReached ? t.tasks.fullBtn : `${spotsLeft} ${t.tasks.spotsLeft}`}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={`font-semibold ${
+                          getTaskMaxPerUser(task) === 1 ? 'text-amber-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {getPerUserBadge(task)}
                       </span>
                       {hasLink && holdSec > 0 && (
                         <>
@@ -770,27 +806,32 @@ export function TasksPage({
                       type="button"
                       onClick={() => handleOpenTask(task)}
                       disabled={isFull}
-                      className={`mt-auto w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+                      className={`mt-auto w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-75 ${
                         hasPending
                           ? 'bg-slate-100 text-slate-800 hover:bg-slate-200'
-                          : isLocked
-                            ? 'bg-slate-900 hover:bg-blue-700 text-white'
-                            : 'bg-blue-700 hover:bg-blue-800 text-white'
+                          : userLimitReached
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : isLocked
+                              ? 'bg-slate-900 hover:bg-blue-700 text-white'
+                              : 'bg-blue-700 hover:bg-blue-800 text-white'
                       }`}
                     >
                       {isLocked && <Lock className="w-4 h-4" />}
+                      {!hasPending && userLimitReached && <CheckCircle2 className="w-4 h-4" />}
                       <span>
                         {hasPending
                           ? t.tasks.pendingBtn
-                          : isFull
-                            ? t.tasks.fullBtn
-                            : isLocked
-                              ? t.tasks.lockedBtn
-                              : latestSub
-                                ? lang === 'bn'
-                                  ? 'আবার সম্পন্ন করুন'
-                                  : 'Complete Again'
-                                : t.tasks.completeBtn}
+                          : userLimitReached
+                            ? userCompletedLabel
+                            : limitReached
+                              ? t.tasks.fullBtn
+                              : isLocked
+                                ? t.tasks.lockedBtn
+                                : latestSub && getTaskMaxPerUser(task) !== 1
+                                  ? lang === 'bn'
+                                    ? 'আবার সম্পন্ন করুন'
+                                    : 'Complete Again'
+                                  : t.tasks.completeBtn}
                       </span>
                     </button>
                   )}
@@ -852,19 +893,28 @@ export function TasksPage({
                 </p>
               </div>
 
-              {!activeSubmission && (!selectedTaskStillActive || isSelectedLimitReached) && (
-                <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
-                  {lang === 'bn'
-                    ? 'এই টাস্কের সম্পন্ন সীমা শেষ হয়ে গেছে — আর সম্পন্ন করা যাবে না।'
-                    : 'This task has reached its completion limit and can no longer be completed.'}
+              {!activeSubmission && isSelectedBlocked && (
+                <div
+                  className={`px-4 py-3 rounded-xl border text-xs font-semibold ${
+                    isSelectedUserLimitReached
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-red-50 border-red-200 text-red-700'
+                  }`}
+                >
+                  {isSelectedUserLimitReached
+                    ? lang === 'bn'
+                      ? 'আপনি এই টাস্কটি ইতিমধ্যেই সর্বোচ্চ সীমা অনুযায়ী সম্পন্ন করেছেন — আর করতে পারবেন না।'
+                      : 'You have already completed this task the maximum number of times allowed.'
+                    : lang === 'bn'
+                      ? 'এই টাস্কের সম্পন্ন সীমা শেষ হয়ে গেছে — আর সম্পন্ন করা যাবে না।'
+                      : 'This task has reached its completion limit and can no longer be completed.'}
                 </div>
               )}
 
               {liveSelectedTask.taskUrl &&
                 isValidHttpsUrl(liveSelectedTask.taskUrl) &&
                 !activeSubmission &&
-                selectedTaskStillActive &&
-                !isSelectedLimitReached && (
+                !isSelectedBlocked && (
                   <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-blue-900">{t.tasks.clickNow}</span>
@@ -955,7 +1005,7 @@ export function TasksPage({
                       rows={4}
                       maxLength={LIMITS.proofTextMax}
                       required
-                      disabled={!selectedTaskStillActive || isSelectedLimitReached}
+                      disabled={isSelectedBlocked}
                       placeholder={t.tasks.proofTextPlaceholder}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y disabled:bg-slate-100 disabled:text-slate-500"
                     />
@@ -974,7 +1024,7 @@ export function TasksPage({
                       value={proofUrl}
                       onChange={(e) => setProofUrl(e.target.value)}
                       maxLength={LIMITS.urlMax}
-                      disabled={!selectedTaskStillActive || isSelectedLimitReached}
+                      disabled={isSelectedBlocked}
                       placeholder={t.tasks.proofUrlPlaceholder}
                       className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-500"
                     />
@@ -989,24 +1039,24 @@ export function TasksPage({
                 onClick={closeModal}
                 className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-sm font-semibold cursor-pointer"
               >
-                {activeSubmission || !selectedTaskStillActive || isSelectedLimitReached
-                  ? t.common.close
-                  : t.tasks.cancel}
+                {activeSubmission || isSelectedBlocked ? t.common.close : t.tasks.cancel}
               </button>
               {!activeSubmission && (
                 <button
                   type="submit"
                   form="submit-proof-form"
-                  disabled={submitting || !selectedTaskStillActive || isSelectedLimitReached}
+                  disabled={submitting || isSelectedBlocked}
                   className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold cursor-pointer"
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>
-                    {!selectedTaskStillActive || isSelectedLimitReached
-                      ? t.tasks.fullBtn
-                      : submitting
-                        ? t.tasks.submitting
-                        : t.tasks.submitBtn}
+                    {isSelectedUserLimitReached
+                      ? userCompletedLabel
+                      : !selectedTaskStillActive || isSelectedLimitReached
+                        ? t.tasks.fullBtn
+                        : submitting
+                          ? t.tasks.submitting
+                          : t.tasks.submitBtn}
                   </span>
                 </button>
               )}

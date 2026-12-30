@@ -102,6 +102,7 @@ export interface Task {
   featured: boolean;
   status: TaskStatus;
   maxCompletions: number;
+  maxPerUser?: number;
   completedCount: number;
   createdBy: string;
   createdAt: Timestamp | null;

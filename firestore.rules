@@ -121,7 +121,7 @@ service cloud.firestore {
           'title', 'titleBn', 'description', 'descriptionBn',
           'instructions', 'instructionsBn', 'tier', 'category', 'reward',
           'taskUrl', 'holdSeconds',
-          'featured', 'status', 'maxCompletions', 'completedCount',
+          'featured', 'status', 'maxCompletions', 'maxPerUser', 'completedCount',
           'createdBy', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
@@ -138,6 +138,7 @@ service cloud.firestore {
         && data.featured is bool
         && data.status in ['active', 'paused', 'archived']
         && data.maxCompletions is int && data.maxCompletions >= 1 && data.maxCompletions <= 1000000
+        && (!('maxPerUser' in data) || (data.maxPerUser is int && data.maxPerUser >= 0 && data.maxPerUser <= 1000000))
         && data.completedCount is int && data.completedCount >= 0 && data.completedCount <= 1000000
         && data.createdBy is string && isValidId(data.createdBy)
         && data.createdAt is timestamp
