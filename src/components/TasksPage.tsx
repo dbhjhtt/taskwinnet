@@ -173,6 +173,7 @@ export function TasksPage({
   }, [holdStarts, holdDone, tasks]);
 
   const startHoldTimer = (task: Task) => {
+    if (task.completedCount >= task.maxCompletions) return;
     const reqSec = Math.max(0, Math.floor(task.holdSeconds ?? 0));
     const started = Date.now();
     const nextStarts = { ...holdStarts, [task.id]: started };
@@ -242,6 +243,26 @@ export function TasksPage({
     );
   });
 
+  const liveSelectedTask = selectedTask
+    ? tasks.find((tk) => tk.id === selectedTask.id) ?? selectedTask
+    : null;
+  const selectedTaskStillActive = Boolean(
+    selectedTask && tasks.some((tk) => tk.id === selectedTask.id)
+  );
+  const selectedTaskDoneCount = liveSelectedTask
+    ? approvedCountByTask.get(liveSelectedTask.id) || 0
+    : 0;
+  const isSelectedLimitReached = Boolean(
+    liveSelectedTask &&
+      (liveSelectedTask.completedCount >= liveSelectedTask.maxCompletions ||
+        selectedTaskDoneCount >= liveSelectedTask.maxCompletions)
+  );
+
+  const isTaskLimitReached = (task: Task): boolean => {
+    const done = approvedCountByTask.get(task.id) || 0;
+    return task.completedCount >= task.maxCompletions || done >= task.maxCompletions;
+  };
+
   const closeModal = () => {
     onSelectTask(null);
     setProofText('');
@@ -252,6 +273,10 @@ export function TasksPage({
   const handleOpenTask = (task: Task) => {
     const taskTier = task.tier || 'free';
     const hasPending = pendingSubByTask.has(task.id);
+    if (isTaskLimitReached(task) && !hasPending) {
+      onNotify(t.tasks.fullBtn, 'info');
+      return;
+    }
     if (taskTier === 'membership' && !membershipActive && !hasPending) {
       setBuyError('');
       setBuyModalOpen(true);
@@ -267,7 +292,7 @@ export function TasksPage({
 
   const handleSubmitProof = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedTask) return;
+    if (!liveSelectedTask) return;
     setFormError('');
 
     const currentUser = auth.currentUser;
@@ -279,21 +304,30 @@ export function TasksPage({
       setFormError(t.tasks.verifyRequired);
       return;
     }
-    const taskTier: TaskTier = selectedTask.tier || 'free';
+    if (!selectedTaskStillActive) {
+      setFormError(t.tasks.fullBtn);
+      return;
+    }
+    const taskTier: TaskTier = liveSelectedTask.tier || 'free';
     if (taskTier === 'membership' && !membershipActive) {
       setFormError(t.tasks.membershipRequiredErr);
       return;
     }
-    if (pendingSubByTask.has(selectedTask.id)) {
+    if (pendingSubByTask.has(liveSelectedTask.id)) {
       setFormError(t.tasks.duplicateError);
       return;
     }
-    if (selectedTask.completedCount >= selectedTask.maxCompletions) {
+    if (isTaskLimitReached(liveSelectedTask)) {
       setFormError(t.tasks.fullBtn);
       return;
     }
-    const reqHold = Math.max(0, Math.floor(selectedTask.holdSeconds ?? 0));
-    if (selectedTask.taskUrl && isValidHttpsUrl(selectedTask.taskUrl) && reqHold > 0 && !holdDone[selectedTask.id]) {
+    const reqHold = Math.max(0, Math.floor(liveSelectedTask.holdSeconds ?? 0));
+    if (
+      liveSelectedTask.taskUrl &&
+      isValidHttpsUrl(liveSelectedTask.taskUrl) &&
+      reqHold > 0 &&
+      !holdDone[liveSelectedTask.id]
+    ) {
       setFormError(t.tasks.openLinkFirst);
       return;
     }
@@ -312,24 +346,24 @@ export function TasksPage({
     setSubmitting(true);
     try {
       await addDoc(collection(db, 'submissions'), {
-        taskId: selectedTask.id,
-        taskTitle: selectedTask.title.slice(0, LIMITS.taskTitleMax),
+        taskId: liveSelectedTask.id,
+        taskTitle: liveSelectedTask.title.slice(0, LIMITS.taskTitleMax),
         taskTier,
         userId: currentUser.uid,
         userName: profile.fullName.slice(0, LIMITS.fullNameMax),
         userEmail: currentUser.email || profile.email,
-        reward: selectedTask.reward,
+        reward: liveSelectedTask.reward,
         proofText: cleanProof.slice(0, LIMITS.proofTextMax),
         proofUrl: cleanUrl.slice(0, LIMITS.urlMax),
         status: 'pending',
         adminNote: '',
         submittedAt: serverTimestamp(),
       });
-      // Reset hold timer so user can complete the task again up to maxCompletions
+      // Reset hold timer so user can complete the task again only while spots remain
       const nextStarts = { ...holdStarts };
-      delete nextStarts[selectedTask.id];
+      delete nextStarts[liveSelectedTask.id];
       const nextDone = { ...holdDone };
-      delete nextDone[selectedTask.id];
+      delete nextDone[liveSelectedTask.id];
       writeStoredHold(nextStarts, nextDone);
       setHoldStarts(nextStarts);
       setHoldDone(nextDone);
@@ -609,7 +643,8 @@ export function TasksPage({
             const title = localizeField(lang, task.title, task.titleBn);
             const desc = localizeField(lang, task.description, task.descriptionBn);
             const spotsLeft = Math.max(0, task.maxCompletions - task.completedCount);
-            const isFull = spotsLeft === 0 && !hasPending;
+            const limitReached = isTaskLimitReached(task);
+            const isFull = limitReached && !hasPending;
             const isLocked = (task.tier || 'free') === 'membership' && !membershipActive && !hasPending;
             const hasLink = Boolean(task.taskUrl && isValidHttpsUrl(task.taskUrl));
             const holdSec = Math.max(0, Math.floor(task.holdSeconds ?? 0));
@@ -627,8 +662,11 @@ export function TasksPage({
                     <span className="inline-flex items-center gap-1.5 flex-wrap">
                       <span>{t.categories[task.category]}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">
-                        {spotsLeft} {t.tasks.spotsLeft}
+                      <span
+                        className={`tabular-nums ${limitReached ? 'font-semibold text-red-600' : ''}`}
+                      >
+                        {Math.min(task.completedCount, task.maxCompletions)}/{task.maxCompletions} ·{' '}
+                        {limitReached ? t.tasks.fullBtn : `${spotsLeft} ${t.tasks.spotsLeft}`}
                       </span>
                       {hasLink && holdSec > 0 && (
                         <>
@@ -764,7 +802,7 @@ export function TasksPage({
       )}
 
       {/* Task Detail & Proof Submission Modal */}
-      {selectedTask && (
+      {liveSelectedTask && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
@@ -775,16 +813,21 @@ export function TasksPage({
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
               <div className="min-w-0 pr-4">
                 <p className="text-xs text-slate-500">
-                  {(selectedTask.tier || 'free') === 'membership'
+                  {(liveSelectedTask.tier || 'free') === 'membership'
                     ? t.tasks.tabMembership
                     : t.tasks.tabFree}
                   <span aria-hidden="true"> · </span>
                   <span className="font-semibold text-blue-700 tabular-nums">
-                    {formatCurrency(selectedTask.reward)}
+                    {formatCurrency(liveSelectedTask.reward)}
+                  </span>
+                  <span aria-hidden="true"> · </span>
+                  <span className={`tabular-nums ${isSelectedLimitReached ? 'font-semibold text-red-600' : ''}`}>
+                    {Math.min(liveSelectedTask.completedCount, liveSelectedTask.maxCompletions)}/
+                    {liveSelectedTask.maxCompletions}
                   </span>
                 </p>
                 <h2 id="task-modal-title" className="text-base font-bold text-slate-900 truncate">
-                  {localizeField(lang, selectedTask.title, selectedTask.titleBn)}
+                  {localizeField(lang, liveSelectedTask.title, liveSelectedTask.titleBn)}
                 </h2>
               </div>
               <button
@@ -799,53 +842,65 @@ export function TasksPage({
 
             <div className="p-6 overflow-y-auto space-y-5">
               <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                {localizeField(lang, selectedTask.description, selectedTask.descriptionBn)}
+                {localizeField(lang, liveSelectedTask.description, liveSelectedTask.descriptionBn)}
               </p>
 
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                 <p className="text-xs font-bold text-slate-900 mb-1.5">{t.tasks.instructions}</p>
                 <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                  {localizeField(lang, selectedTask.instructions, selectedTask.instructionsBn)}
+                  {localizeField(lang, liveSelectedTask.instructions, liveSelectedTask.instructionsBn)}
                 </p>
               </div>
 
-              {selectedTask.taskUrl && isValidHttpsUrl(selectedTask.taskUrl) && !activeSubmission && (
-                <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-blue-900">{t.tasks.clickNow}</span>
-                    {Math.max(0, Math.floor(selectedTask.holdSeconds ?? 0)) > 0 && (
-                      <span className="inline-flex items-center gap-1 font-bold text-amber-700 tabular-nums">
-                        <Timer className="w-3.5 h-3.5" />
-                        {holdDone[selectedTask.id]
-                          ? t.tasks.approvedBtn
-                          : `${getHoldRemaining(selectedTask)}s ${t.tasks.holdBadge}`}
-                      </span>
-                    )}
-                  </div>
-                  <a
-                    href={selectedTask.taskUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => startHoldTimer(selectedTask)}
-                    className={`w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
-                      holdDone[selectedTask.id]
-                        ? 'bg-emerald-600 text-white'
-                        : holdStarts[selectedTask.id]
-                          ? 'bg-amber-600 text-white'
-                          : 'bg-blue-700 hover:bg-blue-800 text-white'
-                    }`}
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span className="tabular-nums">
-                      {holdDone[selectedTask.id]
-                        ? t.tasks.holdComplete
-                        : holdStarts[selectedTask.id]
-                          ? `${t.tasks.holdWaiting} ${getHoldRemaining(selectedTask)}s...`
-                          : t.tasks.clickNow}
-                    </span>
-                  </a>
+              {!activeSubmission && (!selectedTaskStillActive || isSelectedLimitReached) && (
+                <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                  {lang === 'bn'
+                    ? 'এই টাস্কের সম্পন্ন সীমা শেষ হয়ে গেছে — আর সম্পন্ন করা যাবে না।'
+                    : 'This task has reached its completion limit and can no longer be completed.'}
                 </div>
               )}
+
+              {liveSelectedTask.taskUrl &&
+                isValidHttpsUrl(liveSelectedTask.taskUrl) &&
+                !activeSubmission &&
+                selectedTaskStillActive &&
+                !isSelectedLimitReached && (
+                  <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-blue-900">{t.tasks.clickNow}</span>
+                      {Math.max(0, Math.floor(liveSelectedTask.holdSeconds ?? 0)) > 0 && (
+                        <span className="inline-flex items-center gap-1 font-bold text-amber-700 tabular-nums">
+                          <Timer className="w-3.5 h-3.5" />
+                          {holdDone[liveSelectedTask.id]
+                            ? t.tasks.approvedBtn
+                            : `${getHoldRemaining(liveSelectedTask)}s ${t.tasks.holdBadge}`}
+                        </span>
+                      )}
+                    </div>
+                    <a
+                      href={liveSelectedTask.taskUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => startHoldTimer(liveSelectedTask)}
+                      className={`w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
+                        holdDone[liveSelectedTask.id]
+                          ? 'bg-emerald-600 text-white'
+                          : holdStarts[liveSelectedTask.id]
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-blue-700 hover:bg-blue-800 text-white'
+                      }`}
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      <span className="tabular-nums">
+                        {holdDone[liveSelectedTask.id]
+                          ? t.tasks.holdComplete
+                          : holdStarts[liveSelectedTask.id]
+                            ? `${t.tasks.holdWaiting} ${getHoldRemaining(liveSelectedTask)}s...`
+                            : t.tasks.clickNow}
+                      </span>
+                    </a>
+                  </div>
+                )}
 
               {activeSubmission ? (
                 <div className="border border-slate-200 rounded-xl p-4 space-y-2">
@@ -900,8 +955,9 @@ export function TasksPage({
                       rows={4}
                       maxLength={LIMITS.proofTextMax}
                       required
+                      disabled={!selectedTaskStillActive || isSelectedLimitReached}
                       placeholder={t.tasks.proofTextPlaceholder}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y disabled:bg-slate-100 disabled:text-slate-500"
                     />
                   </div>
 
@@ -918,8 +974,9 @@ export function TasksPage({
                       value={proofUrl}
                       onChange={(e) => setProofUrl(e.target.value)}
                       maxLength={LIMITS.urlMax}
+                      disabled={!selectedTaskStillActive || isSelectedLimitReached}
                       placeholder={t.tasks.proofUrlPlaceholder}
-                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-500"
                     />
                   </div>
                 </form>
@@ -932,17 +989,25 @@ export function TasksPage({
                 onClick={closeModal}
                 className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-sm font-semibold cursor-pointer"
               >
-                {activeSubmission ? t.common.close : t.tasks.cancel}
+                {activeSubmission || !selectedTaskStillActive || isSelectedLimitReached
+                  ? t.common.close
+                  : t.tasks.cancel}
               </button>
               {!activeSubmission && (
                 <button
                   type="submit"
                   form="submit-proof-form"
-                  disabled={submitting}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+                  disabled={submitting || !selectedTaskStillActive || isSelectedLimitReached}
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold cursor-pointer"
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{submitting ? t.tasks.submitting : t.tasks.submitBtn}</span>
+                  <span>
+                    {!selectedTaskStillActive || isSelectedLimitReached
+                      ? t.tasks.fullBtn
+                      : submitting
+                        ? t.tasks.submitting
+                        : t.tasks.submitBtn}
+                  </span>
                 </button>
               )}
             </div>

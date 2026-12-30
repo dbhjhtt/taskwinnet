@@ -456,6 +456,7 @@ service cloud.firestore {
         && isValidTask(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
+        && (incoming().completedCount <= incoming().maxCompletions || incoming().completedCount <= existing().completedCount)
         && incoming().updatedAt == request.time;
 
       allow delete: if isValidId(taskId) && isAdmin();
@@ -498,6 +499,12 @@ service cloud.firestore {
         && incoming().reward == existing().reward
         && incoming().submittedAt == existing().submittedAt
         && incoming().status in ['approved', 'rejected']
+        && (
+          incoming().status != 'approved' || (
+            exists(/databases/$(database)/documents/tasks/$(existing().taskId)) &&
+            get(/databases/$(database)/documents/tasks/$(existing().taskId)).data.completedCount < get(/databases/$(database)/documents/tasks/$(existing().taskId)).data.maxCompletions
+          )
+        )
         && incoming().reviewedAt == request.time
         && incoming().reviewedBy == request.auth.uid
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedAt', 'reviewedBy']);

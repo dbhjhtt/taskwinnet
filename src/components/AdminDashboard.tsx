@@ -780,6 +780,16 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
       );
       return;
     }
+    if (editingTask && maxCompletions < Math.floor(editingTask.completedCount || 0)) {
+      const done = Math.floor(editingTask.completedCount || 0);
+      onNotify(
+        lang === 'bn'
+          ? `সর্বোচ্চ সম্পন্ন সীমা বর্তমান সম্পন্ন সংখ্যার (${done}) চেয়ে কম হতে পারবে না।`
+          : `Max completions cannot be less than current completed count (${done}).`,
+        'error'
+      );
+      return;
+    }
 
     setTaskSaving(true);
     try {
@@ -857,6 +867,24 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
           if (!walletSnap.exists()) {
             throw new Error('User wallet not found.');
           }
+          if (!taskSnap.exists()) {
+            throw new Error(
+              lang === 'bn'
+                ? 'এই টাস্কটি আর নেই — সাবমিশনটি Reject করুন।'
+                : 'Task no longer exists. Please reject this submission.'
+            );
+          }
+
+          const currentTask = taskSnap.data() as Task;
+          const currentCompleted = Math.floor(currentTask.completedCount || 0);
+          const currentMax = Math.max(1, Math.floor(currentTask.maxCompletions || 1));
+          if (currentCompleted >= currentMax) {
+            throw new Error(
+              lang === 'bn'
+                ? `এই টাস্কের লিমিট (${currentMax}/${currentMax}) শেষ হয়ে গেছে — আর Approve করা যাবে না, Reject করুন।`
+                : `Task completion limit (${currentMax}/${currentMax}) reached. Reject this submission instead.`
+            );
+          }
 
           // Check referrer wallet if this user has a referrer
           let referrerWalletSnap = null;
@@ -885,13 +913,10 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
             updatedAt: serverTimestamp(),
           });
 
-          if (taskSnap.exists()) {
-            const currentTask = taskSnap.data() as Task;
-            tx.update(taskRef, {
-              completedCount: Math.floor(currentTask.completedCount || 0) + 1,
-              updatedAt: serverTimestamp(),
-            });
-          }
+          tx.update(taskRef, {
+            completedCount: currentCompleted + 1,
+            updatedAt: serverTimestamp(),
+          });
 
           const rewardTxRef = doc(collection(db, 'transactions'));
           tx.set(rewardTxRef, {
@@ -938,7 +963,14 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
         onNotify(t.admin.review.approvedMsg, 'success');
       }
     } catch (error) {
-      if (error instanceof Error && error.message.includes('no longer pending')) {
+      if (
+        error instanceof Error &&
+        (error.message.includes('no longer pending') ||
+          error.message.includes('completion limit') ||
+          error.message.includes('লিমিট') ||
+          error.message.includes('no longer exists') ||
+          error.message.includes('টাস্কটি আর নেই'))
+      ) {
         onNotify(error.message, 'error');
       } else {
         handleFirestoreError(error, OperationType.WRITE, `submissions/${sub.id}`);
