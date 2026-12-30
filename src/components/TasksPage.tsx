@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { addDoc, collection, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, increment, runTransaction, serverTimestamp } from 'firebase/firestore';
 import {
   ArrowRight,
   CheckCircle2,
@@ -19,9 +19,11 @@ import { formatCurrency, formatDate, isValidHttpsUrl, localizeField, roundMoney 
 import { getTranslations } from '../lib/i18n';
 import {
   LIMITS,
+  REFERRAL_COMMISSION_RATE,
   type Language,
   type MembershipRequest,
   type PlatformSettings,
+  type ReferralRecord,
   type Task,
   type TaskCategory,
   type TaskSubmission,
@@ -372,21 +374,135 @@ export function TasksPage({
 
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'submissions'), {
-        taskId: liveSelectedTask.id,
-        taskTitle: liveSelectedTask.title.slice(0, LIMITS.taskTitleMax),
-        taskTier,
-        userId: currentUser.uid,
-        userName: profile.fullName.slice(0, LIMITS.fullNameMax),
-        userEmail: currentUser.email || profile.email,
-        reward: liveSelectedTask.reward,
-        proofText: cleanProof.slice(0, LIMITS.proofTextMax),
-        proofUrl: cleanUrl.slice(0, LIMITS.urlMax),
-        status: 'pending',
-        adminNote: '',
-        submittedAt: serverTimestamp(),
+      const perUserCap = Math.max(0, Math.floor(liveSelectedTask.maxPerUser ?? 0));
+      const subRef =
+        perUserCap === 1
+          ? doc(db, 'submissions', `${liveSelectedTask.id}_${currentUser.uid}`)
+          : doc(collection(db, 'submissions'));
+      const taskRef = doc(db, 'tasks', liveSelectedTask.id);
+      const walletRef = doc(db, 'wallets', currentUser.uid);
+      const referralRef = doc(db, 'referrals', currentUser.uid);
+      const rewardTxRef = doc(db, 'transactions', subRef.id);
+
+      let creditedReward = 0;
+
+      await runTransaction(db, async (tx) => {
+        const [taskSnap, walletSnap, referralSnap, existingSubSnap] = await Promise.all([
+          tx.get(taskRef),
+          tx.get(walletRef),
+          tx.get(referralRef),
+          perUserCap === 1 ? tx.get(subRef) : Promise.resolve(null),
+        ]);
+
+        if (existingSubSnap && existingSubSnap.exists()) {
+          throw new Error(userCompletedLabel);
+        }
+        if (!taskSnap.exists()) {
+          throw new Error(t.tasks.fullBtn);
+        }
+        if (!walletSnap.exists()) {
+          throw new Error(t.common.errorGeneric);
+        }
+
+        const currentTask = taskSnap.data() as Task;
+        const currentWallet = walletSnap.data() as Wallet;
+        const serverTier: TaskTier = currentTask.tier || 'free';
+        if (currentTask.status !== 'active') {
+          throw new Error(t.tasks.fullBtn);
+        }
+        if (serverTier === 'membership' && currentWallet.membershipActive !== true) {
+          throw new Error(t.tasks.membershipRequiredErr);
+        }
+
+        const currentCompleted = Math.floor(currentTask.completedCount || 0);
+        const currentMax = Math.max(1, Math.floor(currentTask.maxCompletions || 1));
+        if (currentCompleted >= currentMax) {
+          throw new Error(t.tasks.fullBtn);
+        }
+
+        const serverReward = roundMoney(currentTask.reward);
+        creditedReward = serverReward;
+
+        // 1. Create auto-approved submission so admin can view completed history
+        tx.set(subRef, {
+          taskId: liveSelectedTask.id,
+          taskTitle: currentTask.title.slice(0, LIMITS.taskTitleMax),
+          taskTier: serverTier,
+          userId: currentUser.uid,
+          userName: profile.fullName.slice(0, LIMITS.fullNameMax),
+          userEmail: currentUser.email || profile.email,
+          reward: serverReward,
+          proofText: cleanProof.slice(0, LIMITS.proofTextMax),
+          proofUrl: cleanUrl.slice(0, LIMITS.urlMax),
+          status: 'approved',
+          adminNote: '',
+          submittedAt: serverTimestamp(),
+          reviewedAt: serverTimestamp(),
+          reviewedBy: 'auto',
+        });
+
+        // 2. Increment global task completion counter atomically
+        tx.update(taskRef, {
+          completedCount: currentCompleted + 1,
+          updatedAt: serverTimestamp(),
+        });
+
+        // 3. Credit user's wallet immediately
+        tx.update(walletRef, {
+          balance: roundMoney(currentWallet.balance + serverReward),
+          totalEarnings: roundMoney(currentWallet.totalEarnings + serverReward),
+          completedTasks: Math.floor(currentWallet.completedTasks || 0) + 1,
+          lastAutoSubId: subRef.id,
+          updatedAt: serverTimestamp(),
+        });
+
+        // 4. Record immutable task reward transaction
+        tx.set(rewardTxRef, {
+          userId: currentUser.uid,
+          type: 'task_reward',
+          direction: 'credit',
+          amount: serverReward,
+          status: 'completed',
+          description: `Task reward: ${currentTask.title}`.slice(0, LIMITS.txDescMax),
+          referenceId: subRef.id,
+          createdBy: currentUser.uid,
+          createdAt: serverTimestamp(),
+        });
+
+        // 5. Credit 3% referral commission atomically via increment() without reading referrer wallet
+        const commission = roundMoney(serverReward * REFERRAL_COMMISSION_RATE);
+        if (referralSnap.exists() && commission >= 0.01) {
+          const refData = referralSnap.data() as ReferralRecord;
+          if (refData.referrerId && refData.referrerId !== currentUser.uid) {
+            tx.update(doc(db, 'wallets', refData.referrerId), {
+              balance: increment(commission),
+              totalEarnings: increment(commission),
+              referralEarnings: increment(commission),
+              lastRefSubId: subRef.id,
+              updatedAt: serverTimestamp(),
+            });
+
+            tx.update(referralRef, {
+              commissionEarned: roundMoney((refData.commissionEarned ?? 0) + commission),
+              lastRefSubId: subRef.id,
+            });
+
+            tx.set(doc(db, 'transactions', `ref_${subRef.id}`), {
+              userId: refData.referrerId,
+              type: 'referral_commission',
+              direction: 'credit',
+              amount: commission,
+              status: 'completed',
+              description: `3% referral commission from ${profile.fullName}`.slice(0, LIMITS.txDescMax),
+              referenceId: subRef.id,
+              createdBy: currentUser.uid,
+              createdAt: serverTimestamp(),
+            });
+          }
+        }
       });
-      // Reset hold timer so user can complete the task again only while spots remain
+
+      // Reset hold timer so user can complete repeatable tasks again while spots remain
       const nextStarts = { ...holdStarts };
       delete nextStarts[liveSelectedTask.id];
       const nextDone = { ...holdDone };
@@ -394,19 +510,35 @@ export function TasksPage({
       writeStoredHold(nextStarts, nextDone);
       setHoldStarts(nextStarts);
       setHoldDone(nextDone);
-      onNotify(t.tasks.submittedSuccess, 'success');
+      onNotify(
+        lang === 'bn'
+          ? `টাস্ক সম্পন্ন হয়েছে! ${formatCurrency(creditedReward)} অটো-অ্যাপ্রুভ হয়ে আপনার ওয়ালেটে যোগ হয়েছে।`
+          : `Task completed! ${formatCurrency(creditedReward)} auto-approved and added to your wallet.`,
+        'success'
+      );
       closeModal();
     } catch (error) {
-      const msg = error instanceof Error ? error.message.toLowerCase() : '';
-      if (msg.includes('permission')) {
+      const msg = error instanceof Error ? error.message : '';
+      const lower = msg.toLowerCase();
+      if (
+        msg === userCompletedLabel ||
+        msg === t.tasks.fullBtn ||
+        msg === t.tasks.membershipRequiredErr
+      ) {
+        setFormError(msg);
+        return;
+      }
+      if (lower.includes('permission')) {
         setFormError(
           taskTier === 'membership' && !membershipActive
             ? t.tasks.membershipRequiredErr
-            : t.tasks.fullBtn
+            : lang === 'bn'
+              ? 'সাবমিট সম্পন্ন হয়নি। আপনি ইতিমধ্যে এটি সম্পন্ন করে থাকলে বা সীমা পূর্ণ হলে আর করা যাবে না।'
+              : 'Unable to complete task. You may have already completed it or the limit has been reached.'
         );
         return;
       }
-      handleFirestoreError(error, OperationType.CREATE, 'submissions');
+      handleFirestoreError(error, OperationType.WRITE, 'submissions');
     } finally {
       setSubmitting(false);
     }
@@ -983,7 +1115,14 @@ export function TasksPage({
                 </div>
               ) : (
                 <form id="submit-proof-form" onSubmit={handleSubmitProof} className="space-y-4">
-                  <h3 className="text-sm font-bold text-slate-900">{t.tasks.submitTitle}</h3>
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-slate-900">{t.tasks.submitTitle}</h3>
+                    <p className="text-xs text-emerald-700 font-medium">
+                      {lang === 'bn'
+                        ? 'সাবমিট করার সাথে সাথে অটো-অ্যাপ্রুভ হয়ে পুরস্কার আপনার ওয়ালেটে যোগ হবে।'
+                        : 'Auto-approved instantly — your reward is credited right away.'}
+                    </p>
+                  </div>
 
                   {formError && (
                     <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">

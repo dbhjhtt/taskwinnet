@@ -43,6 +43,8 @@
         "completedTasks": { "type": "number" },
         "membershipActive": { "type": "boolean" },
         "membershipActivatedAt": { "type": "string", "format": "date-time" },
+        "lastAutoSubId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastRefSubId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -238,6 +240,7 @@
         "referredName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "referrerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "commissionEarned": { "type": "number" },
+        "lastRefSubId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["referredUid", "referredName", "referrerId", "commissionEarned", "createdAt"]

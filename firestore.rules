@@ -96,7 +96,8 @@ service cloud.firestore {
       return data.keys().hasAll(['userId', 'balance', 'totalEarnings', 'totalDeposited', 'totalWithdrawn', 'completedTasks', 'updatedAt'])
         && data.keys().hasOnly([
           'userId', 'balance', 'totalEarnings', 'totalDeposited', 'totalWithdrawn',
-          'referralEarnings', 'completedTasks', 'membershipActive', 'membershipActivatedAt', 'updatedAt'
+          'referralEarnings', 'completedTasks', 'membershipActive', 'membershipActivatedAt',
+          'lastAutoSubId', 'lastRefSubId', 'updatedAt'
         ])
         && data.userId is string && data.userId == expectedUid && isValidId(data.userId)
         && isValidNumber(data.balance, 0, 100000000)
@@ -107,6 +108,8 @@ service cloud.firestore {
         && data.completedTasks is int && data.completedTasks >= 0 && data.completedTasks <= 10000000
         && (!('membershipActive' in data) || data.membershipActive is bool)
         && (!('membershipActivatedAt' in data) || data.membershipActivatedAt is timestamp)
+        && (!('lastAutoSubId' in data) || (data.lastAutoSubId is string && isValidId(data.lastAutoSubId)))
+        && (!('lastRefSubId' in data) || (data.lastRefSubId is string && isValidId(data.lastRefSubId)))
         && data.updatedAt is timestamp;
     }
 
@@ -273,11 +276,12 @@ service cloud.firestore {
 
     function isValidReferral(data, expectedReferredUid) {
       return data.keys().hasAll(['referredUid', 'referredName', 'referrerId', 'commissionEarned', 'createdAt'])
-        && data.keys().hasOnly(['referredUid', 'referredName', 'referrerId', 'commissionEarned', 'createdAt'])
+        && data.keys().hasOnly(['referredUid', 'referredName', 'referrerId', 'commissionEarned', 'lastRefSubId', 'createdAt'])
         && data.referredUid is string && data.referredUid == expectedReferredUid && isValidId(data.referredUid)
         && data.referredName is string && data.referredName.size() >= 1 && data.referredName.size() <= 120
         && data.referrerId is string && isValidId(data.referrerId) && data.referrerId != expectedReferredUid
         && isValidNumber(data.commissionEarned, 0, 100000000)
+        && (!('lastRefSubId' in data) || (data.lastRefSubId is string && isValidId(data.lastRefSubId)))
         && data.createdAt is timestamp;
     }
 
@@ -433,6 +437,50 @@ service cloud.firestore {
             && incoming().totalWithdrawn == existing().totalWithdrawn
             && incoming().completedTasks == existing().completedTasks
             && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'membershipActive', 'membershipActivatedAt', 'updatedAt'])
+          ) ||
+          (
+            isVerified()
+            && isOwner(userId)
+            && 'lastAutoSubId' in incoming()
+            && !exists(/databases/$(database)/documents/submissions/$(incoming().lastAutoSubId))
+            && existsAfter(/databases/$(database)/documents/submissions/$(incoming().lastAutoSubId))
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().lastAutoSubId)).data.userId == userId
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().lastAutoSubId)).data.status == 'approved'
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().lastAutoSubId)).data.reviewedBy == 'auto'
+            && incoming().balance >= existing().balance
+            && (incoming().balance - existing().balance) >= (getAfter(/databases/$(database)/documents/submissions/$(incoming().lastAutoSubId)).data.reward - 0.001)
+            && (incoming().balance - existing().balance) <= (getAfter(/databases/$(database)/documents/submissions/$(incoming().lastAutoSubId)).data.reward + 0.001)
+            && (incoming().totalEarnings - existing().totalEarnings) >= (getAfter(/databases/$(database)/documents/submissions/$(incoming().lastAutoSubId)).data.reward - 0.001)
+            && (incoming().totalEarnings - existing().totalEarnings) <= (getAfter(/databases/$(database)/documents/submissions/$(incoming().lastAutoSubId)).data.reward + 0.001)
+            && incoming().completedTasks == existing().completedTasks + 1
+            && incoming().totalDeposited == existing().totalDeposited
+            && incoming().totalWithdrawn == existing().totalWithdrawn
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalEarnings', 'completedTasks', 'lastAutoSubId', 'updatedAt'])
+          ) ||
+          (
+            isVerified()
+            && userId != request.auth.uid
+            && 'lastRefSubId' in incoming()
+            && !exists(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId))
+            && existsAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId))
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.status == 'approved'
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.reviewedBy == 'auto'
+            && exists(/databases/$(database)/documents/referrals/$(request.auth.uid))
+            && get(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerId == userId
+            && (incoming().balance - existing().balance) >= 0.01
+            && (incoming().balance - existing().balance) >= (getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.reward * 0.03 - 0.01)
+            && (incoming().balance - existing().balance) <= (getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.reward * 0.03 + 0.01)
+            && (incoming().totalEarnings - existing().totalEarnings) >= (incoming().balance - existing().balance - 0.001)
+            && (incoming().totalEarnings - existing().totalEarnings) <= (incoming().balance - existing().balance + 0.001)
+            && (
+              (!('referralEarnings' in existing()) && incoming().referralEarnings >= (incoming().balance - existing().balance - 0.001) && incoming().referralEarnings <= (incoming().balance - existing().balance + 0.001)) ||
+              ('referralEarnings' in existing() && (incoming().referralEarnings - existing().referralEarnings) >= (incoming().balance - existing().balance - 0.001) && (incoming().referralEarnings - existing().referralEarnings) <= (incoming().balance - existing().balance + 0.001))
+            )
+            && incoming().totalDeposited == existing().totalDeposited
+            && incoming().totalWithdrawn == existing().totalWithdrawn
+            && incoming().completedTasks == existing().completedTasks
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalEarnings', 'referralEarnings', 'lastRefSubId', 'updatedAt'])
           )
         );
 
@@ -453,12 +501,31 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(taskId)
-        && isAdmin()
         && isValidTask(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
-        && (incoming().completedCount <= incoming().maxCompletions || incoming().completedCount <= existing().completedCount)
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && (incoming().completedCount <= incoming().maxCompletions || incoming().completedCount <= existing().completedCount)
+          ) ||
+          (
+            isVerified()
+            && existing().status == 'active'
+            && existing().completedCount < existing().maxCompletions
+            && incoming().completedCount == existing().completedCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['completedCount', 'updatedAt'])
+            && (
+              !('tier' in existing()) ||
+              existing().tier == 'free' ||
+              (
+                exists(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
+                get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.membershipActive == true
+              )
+            )
+          )
+        );
 
       allow delete: if isValidId(taskId) && isAdmin();
     }
@@ -473,15 +540,30 @@ service cloud.firestore {
         && isValidSubmission(incoming())
         && incoming().userId == request.auth.uid
         && incoming().userEmail == request.auth.token.email
-        && incoming().status == 'pending'
         && incoming().adminNote == ''
         && incoming().submittedAt == request.time
-        && !('reviewedAt' in incoming())
-        && !('reviewedBy' in incoming())
+        && (
+          (
+            incoming().status == 'pending'
+            && !('reviewedAt' in incoming())
+            && !('reviewedBy' in incoming())
+          ) ||
+          (
+            incoming().status == 'approved'
+            && incoming().reviewedAt == request.time
+            && incoming().reviewedBy == 'auto'
+            && getAfter(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.completedCount == get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.completedCount + 1
+          )
+        )
         && exists(/databases/$(database)/documents/tasks/$(incoming().taskId))
         && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.status == 'active'
         && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.reward == incoming().reward
         && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.completedCount < get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.maxCompletions
+        && (
+          !('maxPerUser' in get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data) ||
+          get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.maxPerUser != 1 ||
+          submissionId == incoming().taskId + '_' + request.auth.uid
+        )
         && (
           !('tier' in get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data) ||
           get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.tier == 'free' ||
@@ -532,6 +614,36 @@ service cloud.firestore {
             && incoming().status == 'completed'
             && exists(/databases/$(database)/documents/settings/membership)
             && incoming().amount == get(/databases/$(database)/documents/settings/membership).data.membershipPrice
+          ) ||
+          (
+            isVerified()
+            && incoming().userId == request.auth.uid
+            && incoming().type == 'task_reward'
+            && incoming().direction == 'credit'
+            && incoming().status == 'completed'
+            && txId == incoming().referenceId
+            && !exists(/databases/$(database)/documents/submissions/$(incoming().referenceId))
+            && existsAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId))
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId)).data.status == 'approved'
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId)).data.reviewedBy == 'auto'
+            && incoming().amount == getAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId)).data.reward
+          ) ||
+          (
+            isVerified()
+            && incoming().type == 'referral_commission'
+            && incoming().direction == 'credit'
+            && incoming().status == 'completed'
+            && txId == 'ref_' + incoming().referenceId
+            && exists(/databases/$(database)/documents/referrals/$(request.auth.uid))
+            && get(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerId == incoming().userId
+            && !exists(/databases/$(database)/documents/submissions/$(incoming().referenceId))
+            && existsAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId))
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId)).data.status == 'approved'
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId)).data.reviewedBy == 'auto'
+            && incoming().amount >= (getAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId)).data.reward * 0.03 - 0.01)
+            && incoming().amount <= (getAfter(/databases/$(database)/documents/submissions/$(incoming().referenceId)).data.reward * 0.03 + 0.01)
           )
         );
 
@@ -678,12 +790,30 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
 
       allow update: if isValidId(referredUid)
-        && isAdmin()
         && isValidReferral(incoming(), referredUid)
         && incoming().referredUid == existing().referredUid
         && incoming().referrerId == existing().referrerId
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['commissionEarned']);
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['commissionEarned'])
+          ) ||
+          (
+            isVerified()
+            && referredUid == request.auth.uid
+            && 'lastRefSubId' in incoming()
+            && !exists(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId))
+            && existsAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId))
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.status == 'approved'
+            && getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.reviewedBy == 'auto'
+            && (incoming().commissionEarned - existing().commissionEarned) >= 0.01
+            && (incoming().commissionEarned - existing().commissionEarned) >= (getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.reward * 0.03 - 0.01)
+            && (incoming().commissionEarned - existing().commissionEarned) <= (getAfter(/databases/$(database)/documents/submissions/$(incoming().lastRefSubId)).data.reward * 0.03 + 0.01)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['commissionEarned', 'lastRefSubId'])
+          )
+        );
 
       allow delete: if false;
     }

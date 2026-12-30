@@ -83,6 +83,8 @@ export interface Wallet {
   completedTasks: number;
   membershipActive?: boolean;
   membershipActivatedAt?: Timestamp | null;
+  lastAutoSubId?: string;
+  lastRefSubId?: string;
   updatedAt: Timestamp | null;
 }
 
@@ -203,6 +205,7 @@ export interface ReferralRecord {
   referredName: string;
   referrerId: string;
   commissionEarned: number;
+  lastRefSubId?: string;
   createdAt: Timestamp | null;
 }
 

@@ -121,7 +121,7 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
 
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [subFilter, setSubFilter] = useState<'pending' | 'all'>('pending');
+  const [subFilter, setSubFilter] = useState<'all' | 'approved' | 'pending'>('all');
   const [memFilter, setMemFilter] = useState<'pending' | 'all'>('pending');
   const [wdFilter, setWdFilter] = useState<'pending' | 'all'>('pending');
   const [depFilter, setDepFilter] = useState<'pending' | 'all'>('pending');
@@ -1420,7 +1420,10 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
     { id: 'admins', label: t.admin.tabs.admins, icon: Shield, count: adminRecords.length + BOOTSTRAP_ADMIN_EMAILS.length },
   ];
 
-  const filteredSubs = submissions.filter((s) => subFilter === 'all' || s.status === 'pending');
+  const approvedSubsCount = submissions.filter((s) => s.status === 'approved').length;
+  const filteredSubs = submissions.filter((s) =>
+    subFilter === 'all' ? true : s.status === subFilter
+  );
   const filteredMems = membershipRequests.filter((m) => memFilter === 'all' || m.status === 'pending');
   const filteredWds = withdrawals.filter((w) => wdFilter === 'all' || w.status === 'pending');
   const filteredDeps = deposits.filter((d) => depFilter === 'all' || d.status === 'pending');
@@ -1825,19 +1828,21 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
               {/* SUBMISSIONS */}
               {tab === 'submissions' && (
                 <div className="space-y-4 animate-fade-up">
-                  <div className="inline-flex p-1 bg-slate-200/70 rounded-lg">
-                    {(['pending', 'all'] as const).map((f) => (
+                  <div className="inline-flex flex-wrap p-1 bg-slate-200/70 rounded-lg gap-0.5">
+                    {(['all', 'approved', 'pending'] as const).map((f) => (
                       <button
                         key={f}
                         type="button"
                         onClick={() => setSubFilter(f)}
-                        className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                        className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
                           subFilter === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                         }`}
                       >
-                        {f === 'pending'
-                          ? `${t.status.pending} (${pendingSubsCount})`
-                          : `${t.wallet.filterAll} (${submissions.length})`}
+                        {f === 'all'
+                          ? `${t.wallet.filterAll} (${submissions.length})`
+                          : f === 'approved'
+                            ? `${lang === 'bn' ? 'সম্পন্ন' : 'Completed'} (${approvedSubsCount})`
+                            : `${t.status.pending} (${pendingSubsCount})`}
                       </button>
                     ))}
                   </div>
@@ -1845,14 +1850,18 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
                   <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
                     {filteredSubs.length === 0 ? (
                       <p className="p-10 text-center text-sm text-slate-500">
-                        {t.admin.review.pendingEmpty}
+                        {subFilter === 'pending'
+                          ? t.admin.review.pendingEmpty
+                          : lang === 'bn'
+                            ? 'এখনো কেউ কোনো টাস্ক সম্পন্ন করেনি।'
+                            : 'No task completions yet.'}
                       </p>
                     ) : (
                       filteredSubs.map((sub) => (
                         <div key={sub.id} className="p-5 space-y-3">
                           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="text-xs text-slate-500">
+                              <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                 <span
                                   className={`font-semibold ${
                                     sub.status === 'approved'
@@ -1863,13 +1872,24 @@ export function AdminDashboard({ lang, isAdmin, onBack, onNotify }: AdminDashboa
                                   }`}
                                 >
                                   {t.status[sub.status]}
+                                  {sub.reviewedBy === 'auto'
+                                    ? lang === 'bn'
+                                      ? ' (অটো)'
+                                      : ' (Auto)'
+                                    : ''}
                                 </span>
-                                <span aria-hidden="true"> · </span>
-                                {sub.taskTier === 'membership'
-                                  ? t.admin.tasks.tierMembership
-                                  : t.admin.tasks.tierFree}
-                                <span aria-hidden="true"> · </span>
-                                {sub.userName} ({sub.userEmail})
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  {sub.taskTier === 'membership'
+                                    ? t.admin.tasks.tierMembership
+                                    : t.admin.tasks.tierFree}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-medium text-slate-700">
+                                  {sub.userName} ({sub.userEmail})
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span>{formatDate(sub.submittedAt, lang, true)}</span>
                               </p>
                               <h3 className="text-sm font-bold text-slate-900 mt-1">{sub.taskTitle}</h3>
                             </div>
